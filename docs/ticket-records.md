@@ -61,10 +61,15 @@ The script changes only the KeroAgile entry and leaves your other settings and h
 The hook needs Claude Code 2.1.257 or later, and it always exits successfully. It does nothing for sessions outside any project's directory; `artifacts status` lists those directories. The sweep skips:
 
 - dependency and cache folders;
-- files whose names look like secrets (`.env`, keys, credentials, `*token*`);
+- files whose names look like secrets (`.env`, `*.env`, keys, credentials, `*token*`);
+- files whose contents hold a secret: a setting such as `api_secret = "…"` or `DB_PASSWORD: …` with a real-looking value (placeholders like `${VAR}` or `<your key>` do not count), a private key, or a GitHub, Anthropic or AWS key;
+- databases: `*.db`, `*.sqlite`, their `-wal`, `-shm` and `-journal` files, and any SQLite file under another name;
+- inside a copy of a source tree (a folder with `.git`, `go.mod`, `package.json` or similar and more than 100 files), everything except images, audio and video;
 - symlinks;
 - files over `sweep_max_file`;
 - files still being written.
+
+Screenshots, audio and video are never skipped for their names or contents: they are often the evidence you most want kept. Only a `sweep_skip` pattern you set keeps one out. Agents are told the same, and `discard_artifact` refuses to discard an image, audio or video file unless the user asked for it (`user_confirmed`).
 
 A file that keeps changing (a growing log) stays one unfiled file holding its latest contents. File or discard unfiled files:
 

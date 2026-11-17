@@ -48,7 +48,7 @@ var skipDirs = []string{"node_modules", ".git", "__pycache__", ".venv", "venv", 
 	".mypy_cache", ".tox", "target", "site-packages", "*.dist-info", "*.egg-info", ".gradle", ".next"}
 
 // secretNames are file names that look like secrets. They are never kept.
-var secretNames = []string{".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*",
+var secretNames = []string{".env", ".env.*", "*.env", "*.pem", "*.key", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*",
 	"*.p12", "*.pfx", "credentials", "credentials.*", ".netrc", ".pgpass", "*.kdbx", "*.keystore", "*.jks",
 	"*secret*", "*token*", "*password*", ".npmrc", ".pypirc", "*.ovpn"}
 
@@ -85,6 +85,7 @@ func (k *Keeper) Sweep(ctx context.Context, in SweepInput) (SweepResult, error) 
 	}
 	files, total := 0, int64(0)
 	now := k.s.Now()
+	tree := "" // the copied source tree being walked, if any: only media is kept from it
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return fs.SkipAll
@@ -92,22 +93,39 @@ func (k *Keeper) Sweep(ctx context.Context, in SweepInput) (SweepResult, error) 
 		if err != nil {
 			return nil // unreadable: leave it
 		}
+		if tree != "" && !strings.HasPrefix(path, tree+string(filepath.Separator)) {
+			tree = ""
+		}
 		name := d.Name()
 		if d.IsDir() {
 			if path != root && (matchAny(name, skipDirs) || matchAny(name, k.s.SweepSkip)) {
 				return fs.SkipDir
+			}
+			if path != root && tree == "" && sourceTree(path) {
+				tree = path
 			}
 			return nil
 		}
 		if !d.Type().IsRegular() { // symlinks, sockets, devices
 			return nil
 		}
-		if matchAny(name, secretNames) {
+		// Screenshots, recordings and audio are often what the owner most
+		// wants kept, so only an explicit skip pattern keeps one out.
+		media := isMedia(kindFor(name))
+		if !media && matchAny(name, secretNames) {
 			skip("secret")
+			return nil
+		}
+		if !media && matchAny(name, dbNames) {
+			skip("database")
 			return nil
 		}
 		if matchAny(name, k.s.SweepSkip) {
 			skip("configured")
+			return nil
+		}
+		if tree != "" && !media {
+			skip("source tree")
 			return nil
 		}
 		info, err := d.Info()
@@ -125,6 +143,12 @@ func (k *Keeper) Sweep(ctx context.Context, in SweepInput) (SweepResult, error) 
 		if files >= sweepMaxFiles || total+info.Size() > sweepMaxBytes {
 			skip("sweep limit")
 			return fs.SkipAll
+		}
+		if !media {
+			if why := contentVerdict(path); why != "" {
+				skip(why)
+				return nil
+			}
 		}
 		did, err := k.sweepFile(path, info, in)
 		switch {

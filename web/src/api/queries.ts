@@ -47,6 +47,14 @@ export function useSprints(projectId?: string) {
   })
 }
 
+export function useCreateSprint(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => api.createSprint(name, projectId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.sprints(projectId) }),
+  })
+}
+
 export function useCreateTask() {
   const qc = useQueryClient()
   return useMutation({

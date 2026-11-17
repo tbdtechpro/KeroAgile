@@ -13,11 +13,9 @@
   --ka-text: #f8fafc;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
+/* No hand-written reset here: Tailwind's preflight already resets
+   box-sizing, margin and padding inside its base layer. A rule outside any
+   layer would beat every utility class (p-*, m-*), whatever its specificity. */
 
 body {
   background-color: var(--ka-bg);

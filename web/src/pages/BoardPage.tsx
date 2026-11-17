@@ -107,11 +107,14 @@ export default function BoardPage() {
           ☰
         </button>
 
+        {/* The tabs scroll within their own strip, so a long project list
+            cannot widen the page and push the board off-screen. */}
+        <div className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1">
         {projects.map(p => (
           <button
             key={p.id}
             onClick={() => selectProject(p.id)}
-            className="px-3 py-1 text-sm rounded-t transition-colors"
+            className="px-3 py-1 text-sm rounded-t transition-colors shrink-0"
             style={{
               background: p.id === currentProjectId ? 'var(--ka-surface)' : 'transparent',
               color: p.id === currentProjectId ? 'var(--ka-accent-lt)' : 'var(--ka-muted)',
@@ -123,6 +126,8 @@ export default function BoardPage() {
             {p.id}
           </button>
         ))}
+        </div>
+        <div className="flex items-center gap-1 shrink-0 whitespace-nowrap">
         <button
           onClick={() => setShowAddSynced(true)}
           className="mb-1 px-2 py-1 text-xs rounded transition-opacity opacity-60 hover:opacity-100"
@@ -131,7 +136,6 @@ export default function BoardPage() {
           + Add synced project
         </button>
         <SyncStatus />
-        <div className="ml-auto" />
         <UnfiledFiles projectId={currentProjectId} onToast={pushToast} />
         <button
           onClick={() => setModal({ open: true, status: 'backlog' })}
@@ -140,6 +144,7 @@ export default function BoardPage() {
         >
           + New task
         </button>
+        </div>
       </div>
 
       {/* Main area */}

@@ -178,7 +178,7 @@ export default function Board({
 
   return (
     <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div className="flex gap-4 min-w-max h-full">
+      <div className="flex gap-4 h-full">
         {COLUMNS.map(col => (
           <DroppableColumn
             key={col.status}

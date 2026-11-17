@@ -1,4 +1,5 @@
 import type { Artifact, Note, Task, TaskSummary, Project, User, Sprint, SprintSummary, CreateTaskInput, UpdateTaskInput, Secondary } from './types'
+import { ApiError, ConflictError, UnauthorizedError } from './errors'
 
 const TOKEN_KEY = 'keroagile_token'
 
@@ -25,6 +26,13 @@ export function getCurrentUserId(): string | null {
   }
 }
 
+let onUnauthorized: () => void = () => {}
+
+// Called on a 401 from any route except login. The app shows its login page.
+export function setUnauthorizedHandler(fn: () => void): void {
+  onUnauthorized = fn
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const token = getToken()
@@ -37,14 +45,17 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   })
 
   if (res.status === 401) {
+    if (path === '/api/auth/login') throw new UnauthorizedError('Wrong user or password')
     clearToken()
-    window.location.href = '/login'
-    throw new Error('Unauthorized')
+    onUnauthorized()
+    throw new UnauthorizedError('Your session ended; sign in again.')
   }
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
-    throw new Error(err.error ?? res.statusText)
+    const message = err.error ?? res.statusText
+    if (res.status === 409) throw new ConflictError(message)
+    throw new ApiError(res.status, message)
   }
 
   if (res.status === 204) return undefined as T
@@ -152,8 +163,9 @@ export const api = {
   syncRevokeSecondary(id: string): Promise<void> {
     return request('DELETE', `/api/sync/secondaries/${id}`)
   },
-  syncListGrants(secondaryId: string): Promise<string[]> {
-    return request('GET', `/api/sync/secondaries/${secondaryId}/grants`)
+  async syncListGrants(secondaryId: string): Promise<string[]> {
+    const r = await request<{ project_ids: string[] | null }>('GET', `/api/sync/secondaries/${secondaryId}/grants`)
+    return r.project_ids ?? []
   },
   syncGrantProject(secondaryId: string, projectId: string): Promise<void> {
     return request('PUT', `/api/sync/grants/${secondaryId}/${projectId}`)

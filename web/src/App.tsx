@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { getToken, clearToken } from './api/client'
+import { getToken, clearToken, setUnauthorizedHandler } from './api/client'
 import LoginPage from './pages/LoginPage'
 import BoardPage from './pages/BoardPage'
 import SyncSettingsPage from './pages/SyncSettingsPage'
@@ -18,8 +18,19 @@ function AppShell() {
   const [authed, setAuthed] = useState(() => !!getToken())
   const [page, setPage] = useState<'board' | 'sync'>('board')
 
+  const [expired, setExpired] = useState(false)
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => setExpired(true))
+    return () => setUnauthorizedHandler(() => {})
+  }, [])
+
   function handleLogin() {
     setAuthed(true)
+    if (expired) {
+      setExpired(false)
+      queryClient.invalidateQueries()
+    }
   }
 
   function handleLogout() {
@@ -62,6 +73,13 @@ function AppShell() {
       </header>
 
       {page === 'board' ? <BoardPage /> : <SyncSettingsPage />}
+
+      {expired && (
+        <div className="fixed inset-0 z-[100] overflow-auto" role="dialog" aria-modal="true" style={{ background: 'var(--ka-bg)' }}>
+          <p className="text-center text-sm pt-8" style={{ color: 'var(--ka-muted)' }}>Your session ended; sign in again.</p>
+          <LoginPage onLogin={handleLogin} />
+        </div>
+      )}
     </div>
   )
 }

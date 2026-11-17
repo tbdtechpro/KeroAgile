@@ -21,7 +21,7 @@ export interface Task {
   branch: string
   pr_number: number | null
   pr_merged: boolean
-  labels: string[]
+  labels: string[] | null
   blockers: string[] | null
   blocking: string[] | null
   blocker_details?: TaskSummary[] | null
@@ -82,6 +82,8 @@ export interface Project {
   sprint_mode: boolean
   sync_origin?: string
   sync_status?: string
+  counts: Record<Status, number>
+  open: number
 }
 
 export interface User {
@@ -101,8 +103,8 @@ export interface Sprint {
 
 export interface SprintSummary {
   sprint: Sprint
-  committed: number
-  completed: number
+  committed?: number
+  completed?: number
   task_count: number
 }
 
@@ -118,16 +120,21 @@ export interface CreateTaskInput {
   sprint_id?: number
 }
 
-export interface UpdateTaskInput {
+// Fields left out are left alone; null empties assignee_id, points, sprint_id
+// and labels. expected_updated_at makes the change conditional (409 if stale).
+export interface TaskPatchBody {
   title?: string
   description?: string
   status?: Status
   priority?: Priority
-  assignee_id?: string
-  points?: number
-  labels?: string[]
-  sprint_id?: number
+  assignee_id?: string | null
+  points?: number | null
+  labels?: string[] | null
+  sprint_id?: number | null
+  expected_updated_at?: string
 }
+
+export type UpdateTaskInput = TaskPatchBody
 
 export interface Secondary {
   id: string

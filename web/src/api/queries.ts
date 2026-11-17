@@ -18,11 +18,12 @@ export function useTasks(params?: { project_id?: string; status?: string; assign
   return useQuery({
     queryKey: keys.tasks(params),
     queryFn: () => api.listTasks(params),
+    enabled: !!params?.project_id,
   })
 }
 
 export function useTask(id: string) {
-  return useQuery({ queryKey: keys.task(id), queryFn: () => api.getTask(id) })
+  return useQuery({ queryKey: keys.task(id), queryFn: () => api.getTask(id), enabled: !!id })
 }
 
 export function useUsers() {

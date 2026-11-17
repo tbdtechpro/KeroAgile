@@ -1,208 +1,193 @@
-import { useMemo, useState } from 'react'
-import { useProjects, useTasks, useSprints, useMoveTask } from '../api/queries'
-import type { Status, Task } from '../api/types'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useProjects, useTasks, useSprints } from '../api/queries'
+import type { SprintSummary, Task } from '../api/types'
 import { useToast } from '../hooks/useToast'
+import { useRoute } from '../hooks/useRoute'
 import { getCurrentUserId } from '../api/client'
-import Board from '../components/Board'
+import { groupTasks, visibleIds } from '../lib/board'
+import { sortAndFilterProjects, type SprintFilter } from '../lib/projects'
+import { tint } from '../lib/colour'
+import AppHeader from '../components/AppHeader'
+import BoardList from '../components/BoardList'
+import ProjectSidebar from '../components/ProjectSidebar'
+import StatusBar from '../components/StatusBar'
 import TaskModal from '../components/TaskModal'
 import TaskDetail from '../components/TaskDetail'
-import SprintSidebar from '../components/SprintSidebar'
-import ToastContainer from '../components/Toast'
+import { LoadError } from '../components/ErrorBoundary'
 import { SyncStatus } from '../components/SyncStatus'
 import { FrozenProjectBanner } from '../components/FrozenProjectBanner'
-import { AddSyncedProjectModal } from '../components/AddSyncedProjectModal'
-import UnfiledFiles from '../components/UnfiledFiles'
 
-type ModalState =
-  | { open: false }
-  | { open: true; status: Status; task?: undefined }
-  | { open: true; task: Task; status?: undefined }
+type Panel = 'sidebar' | 'board' | 'detail'
+type ModalState = { open: false } | { open: true; task?: Task }
 
-export default function BoardPage() {
-  const { data: projects = [], isLoading: projectsLoading } = useProjects()
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+// What narrows the board, kept per project: switching project (by the
+// sidebar or the back button) starts from the whole board again.
+type Scope = { projectId: string | null; sprint: SprintFilter; chosenSprintId: number | null; filter: string }
+
+const ALL: SprintFilter = { kind: 'all' }
+const muted = { color: 'var(--ka-muted)' }
+
+function scopeCaption(scope: Scope, sprints: SprintSummary[]): string {
+  const name = (id: number) => sprints.find(s => s.sprint.id === id)?.sprint.name ?? `sprint ${id}`
+  const f = scope.sprint
+  const label =
+    f.kind === 'all' ? 'All tasks' : f.kind === 'none' ? 'No sprint' : f.kind === 'mine' ? 'My tasks only' : `Sprint: ${name(f.id)}`
+  const chosen = scope.chosenSprintId
+  if (chosen === null || (f.kind === 'sprint' && f.id === chosen)) return label
+  return `${label} · chosen: ${name(chosen)}`
+}
+
+/**
+ * The terminal UI's three panels: projects, the board as one list grouped by
+ * status, and the selected ticket. The URL (/p/<project>/<ticket>) says which
+ * project and ticket are on show.
+ */
+export default function BoardPage({ nav }: { nav?: ReactNode }) {
+  const [route, navigate] = useRoute()
+  const projectsQ = useProjects()
+  const projects = useMemo(() => projectsQ.data ?? [], [projectsQ.data])
+  const first = useMemo(() => sortAndFilterProjects(projects, '')[0] ?? null, [projects])
+  const project = projects.find(p => p.id === route.projectId) ?? first
+  const projectId = project?.id ?? null
+
+  // No project, or one that does not exist, in the URL: show the first by
+  // name, and make the URL say so without adding a history entry.
+  useEffect(() => {
+    if (projectId && projectId !== route.projectId) navigate({ projectId, ticketId: null }, { replace: true })
+  }, [projectId, route.projectId, navigate])
+
+  const [scopeState, setScope] = useState<Scope>({ projectId: null, sprint: ALL, chosenSprintId: null, filter: '' })
+  const scope: Scope =
+    scopeState.projectId === projectId ? scopeState : { projectId, sprint: ALL, chosenSprintId: null, filter: '' }
+  const updateScope = (patch: Partial<Scope>) => setScope({ ...scope, ...patch })
+
+  const [doneExpanded, setDoneExpanded] = useState(false)
+  const [focus, setFocus] = useState<Panel>('board')
   const [modal, setModal] = useState<ModalState>({ open: false })
-  const [sprintFilter, setSprintFilter] = useState<number | null | undefined>(undefined)
-  const [myTasksOnly, setMyTasksOnly] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [showAddSynced, setShowAddSynced] = useState(false)
-
   const { toasts, push: pushToast, dismiss } = useToast()
-  const moveTask = useMoveTask()
 
-  const currentProjectId = selectedProjectId ?? projects[0]?.id ?? null
-  const currentProject = projects.find(p => p.id === currentProjectId) ?? null
-  const { data: sprintSummaries = [] } = useSprints(currentProjectId ?? undefined)
-  const { data: allTasks = [], isLoading: tasksLoading } = useTasks({
-    project_id: currentProjectId ?? undefined,
-  })
-
-  const displayedTasks = useMemo(() => {
-    let filtered = allTasks
-    if (sprintFilter === null) {
-      filtered = filtered.filter(t => t.sprint_id === null)
-    } else if (typeof sprintFilter === 'number') {
-      filtered = filtered.filter(t => t.sprint_id === sprintFilter)
-    }
-    if (myTasksOnly) {
-      const me = getCurrentUserId()
-      if (me) filtered = filtered.filter(t => t.assignee_id === me)
-    }
-    return filtered
-  }, [allTasks, sprintFilter, myTasksOnly])
-
-  const selectedTask = useMemo(
-    () => (selectedTaskId ? allTasks.find(t => t.id === selectedTaskId) ?? null : null),
-    [selectedTaskId, allTasks]
+  const tasksQ = useTasks({ project_id: projectId ?? undefined })
+  const { data: sprints = [] } = useSprints(projectId ?? undefined)
+  const tasks = useMemo(() => tasksQ.data ?? [], [tasksQ.data])
+  const me = getCurrentUserId()
+  const sections = useMemo(
+    () => groupTasks(tasks, { doneExpanded, filter: scope.filter, sprint: scope.sprint, me }),
+    [tasks, doneExpanded, scope.filter, scope.sprint, me],
   )
 
-  async function handleMove(taskId: string, status: Status) {
-    try {
-      await moveTask.mutateAsync({ id: taskId, status })
-    } catch {
-      pushToast('Failed to move task', 'error')
-    }
-  }
+  // The ticket named in the URL; with none (or one not on this board), the
+  // first row, as the terminal UI's cursor starts on the first row.
+  const selected =
+    tasks.find(t => t.id === route.ticketId) ?? tasks.find(t => t.id === visibleIds(sections)[0]) ?? null
 
   function selectProject(id: string) {
-    setSelectedProjectId(id)
-    setSelectedTaskId(null)
-    setSprintFilter(undefined)
-    setSidebarOpen(false)
+    if (id !== projectId) navigate({ projectId: id, ticketId: null })
   }
 
-  if (projectsLoading) {
-    return <div className="p-8 text-sm" style={{ color: 'var(--ka-muted)' }}>Loading…</div>
+  function selectTicket(id: string) {
+    navigate({ projectId, ticketId: id }, { replace: true })
   }
 
-  if (projects.length === 0) {
-    return (
+  // Choosing a sprint filters the board to it and makes it the target of s/S;
+  // the other filters leave the chosen sprint alone.
+  function selectSprint(f: SprintFilter) {
+    updateScope({ sprint: f, chosenSprintId: f.kind === 'sprint' ? f.id : scope.chosenSprintId })
+  }
+
+  let body: ReactNode
+  if (projectsQ.isError) {
+    body = <LoadError title="Could not load the projects." error={projectsQ.error} onRetry={() => projectsQ.refetch()} />
+  } else if (projectsQ.isLoading) {
+    body = <p className="p-8 text-sm" style={muted}>Loading…</p>
+  } else if (projects.length === 0) {
+    body = (
       <div className="p-8">
-        <p style={{ color: 'var(--ka-muted)' }}>No projects found.</p>
-        <p className="text-sm mt-2" style={{ color: 'var(--ka-muted)' }}>
+        <p style={muted}>No projects found.</p>
+        <p className="text-sm mt-2" style={muted}>
           Create one with:{' '}
-          <code className="px-1 py-0.5 rounded" style={{ background: '#1e293b' }}>
+          <code className="px-1 py-0.5 rounded" style={{ background: 'var(--ka-surface)' }}>
             KeroAgile project add MYAPP "My App"
           </code>
         </p>
       </div>
     )
+  } else {
+    body = (
+      <main className="flex flex-col md:flex-row flex-1 min-h-0 gap-2 p-2 overflow-y-auto md:overflow-hidden">
+        <section aria-label="Projects" className="shrink-0 h-64 md:h-auto md:w-[220px]" onFocus={() => setFocus('sidebar')}>
+          <ProjectSidebar
+            projectId={projectId}
+            sprintFilter={scope.sprint}
+            onSelectProject={selectProject}
+            onSelectSprint={selectSprint}
+            focused={focus === 'sidebar'}
+            onToast={pushToast}
+          />
+        </section>
+        <section aria-label="Board" className="shrink-0 h-[60vh] md:h-auto md:w-[380px]" onFocus={() => setFocus('board')}>
+          <BoardList
+            sections={sections}
+            selectedId={selected?.id ?? null}
+            onSelect={selectTicket}
+            onToggleDone={() => setDoneExpanded(v => !v)}
+            filter={scope.filter}
+            onFilter={filter => updateScope({ filter })}
+            onNew={() => setModal({ open: true })}
+            scope={scopeCaption(scope, sprints)}
+            focused={focus === 'board'}
+            loading={tasksQ.isLoading}
+            error={tasksQ.isError ? tasksQ.error : null}
+            onRetry={() => tasksQ.refetch()}
+            banner={project?.sync_status === 'frozen' && (
+              <FrozenProjectBanner
+                projectId={project.id}
+                primaryUrl={project.sync_origin ?? ''}
+                onDetach={() => alert('Detach is not yet implemented. Restart the server without this project in config to detach.')}
+                onDelete={() => alert('Delete is not yet implemented.')}
+              />
+            )}
+          />
+        </section>
+        <section
+          aria-label="Ticket"
+          data-testid="detail-panel"
+          className="shrink-0 min-h-[60vh] md:shrink md:min-h-0 md:flex-1 min-w-0 rounded border overflow-hidden"
+          style={{ borderColor: focus === 'detail' ? 'var(--ka-accent)' : tint('var(--ka-muted)', 40) }}
+          onFocus={() => setFocus('detail')}
+        >
+          {selected ? (
+            <TaskDetail
+              key={selected.id}
+              task={selected}
+              onClose={() => navigate({ projectId, ticketId: null }, { replace: true })}
+              onEdit={() => setModal({ open: true, task: selected })}
+              onToast={pushToast}
+              onOpenTicket={(pid, id) => navigate({ projectId: pid, ticketId: id })}
+            />
+          ) : (
+            <p className="p-4 text-xs" style={muted}>{tasksQ.isLoading ? 'Loading…' : 'No ticket selected.'}</p>
+          )}
+        </section>
+      </main>
+    )
   }
 
   return (
-    <div className="flex flex-col" style={{ height: 'calc(100vh - 48px)' }}>
-      {/* Project tabs */}
-      <div
-        className="flex items-center gap-1 px-4 pt-2 border-b shrink-0"
-        style={{ borderColor: '#1e293b' }}
-      >
-        {/* Mobile: hamburger to open sidebar drawer */}
-        <button
-          onClick={() => setSidebarOpen(v => !v)}
-          className="md:hidden mr-2 text-base opacity-60 hover:opacity-100 transition-opacity"
-          style={{ color: 'var(--ka-text)' }}
-          aria-label="Toggle filters"
-        >
-          ☰
-        </button>
-
-        {/* The tabs scroll within their own strip, so a long project list
-            cannot widen the page and push the board off-screen. */}
-        <div className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1">
-        {projects.map(p => (
-          <button
-            key={p.id}
-            onClick={() => selectProject(p.id)}
-            className="px-3 py-1 text-sm rounded-t transition-colors shrink-0"
-            style={{
-              background: p.id === currentProjectId ? 'var(--ka-surface)' : 'transparent',
-              color: p.id === currentProjectId ? 'var(--ka-accent-lt)' : 'var(--ka-muted)',
-              borderBottom: p.id === currentProjectId
-                ? '2px solid var(--ka-accent)'
-                : '2px solid transparent',
-            }}
-          >
-            {p.id}
-          </button>
-        ))}
-        </div>
-        <div className="flex items-center gap-1 shrink-0 whitespace-nowrap">
-        <button
-          onClick={() => setShowAddSynced(true)}
-          className="mb-1 px-2 py-1 text-xs rounded transition-opacity opacity-60 hover:opacity-100"
-          style={{ color: 'var(--ka-muted)', background: 'var(--ka-surface)' }}
-        >
-          + Add synced project
-        </button>
+    <div className="flex flex-col flex-1 min-h-0">
+      <AppHeader title={project?.name}>{nav}</AppHeader>
+      {body}
+      <StatusBar message={toasts[toasts.length - 1] ?? null} onDismiss={dismiss}>
         <SyncStatus />
-        <UnfiledFiles projectId={currentProjectId} onToast={pushToast} />
-        <button
-          onClick={() => setModal({ open: true, status: 'backlog' })}
-          className="mb-1 px-2 py-1 text-xs rounded transition-opacity opacity-60 hover:opacity-100"
-          style={{ color: 'var(--ka-accent-lt)', background: 'var(--ka-surface)' }}
-        >
-          + New task
-        </button>
-        </div>
-      </div>
-
-      {/* Main area */}
-      <div className="flex flex-1 overflow-hidden">
-        <SprintSidebar
-          sprintSummaries={sprintSummaries}
-          selectedSprintId={sprintFilter}
-          myTasksOnly={myTasksOnly}
-          onSelectSprint={setSprintFilter}
-          onToggleMyTasks={() => setMyTasksOnly(v => !v)}
-          mobileOpen={sidebarOpen}
-          onMobileClose={() => setSidebarOpen(false)}
-        />
-
-        <div className="flex-1 overflow-x-auto p-4">
-          {currentProject?.sync_status === 'frozen' && (
-            <FrozenProjectBanner
-              projectId={currentProject.id}
-              primaryUrl={currentProject.sync_origin ?? ''}
-              onDetach={() => alert('Detach is not yet implemented. Restart the server without this project in config to detach.')}
-              onDelete={() => alert('Delete is not yet implemented.')}
-            />
-          )}
-          {tasksLoading ? (
-            <div className="text-sm" style={{ color: 'var(--ka-muted)' }}>Loading tasks…</div>
-          ) : currentProjectId ? (
-            <Board
-              tasks={displayedTasks}
-              onSelectTask={t => setSelectedTaskId(t.id)}
-              onNewTask={status => setModal({ open: true, status })}
-              onMove={handleMove}
-            />
-          ) : null}
-        </div>
-
-        {selectedTask && (
-          <TaskDetail
-            task={selectedTask}
-            onClose={() => setSelectedTaskId(null)}
-            onEdit={() => setModal({ open: true, task: selectedTask })}
-            onToast={pushToast}
-          />
-        )}
-      </div>
-
-      {modal.open && currentProjectId && (
+      </StatusBar>
+      {modal.open && projectId && (
         <TaskModal
-          projectId={currentProjectId}
-          initialStatus={modal.task ? undefined : modal.status}
+          projectId={projectId}
+          initialStatus={modal.task ? undefined : 'backlog'}
           task={modal.task}
           onClose={() => setModal({ open: false })}
           onSuccess={msg => pushToast(msg, 'success')}
         />
       )}
-
-      <ToastContainer toasts={toasts} dismiss={dismiss} />
-
-      {showAddSynced && <AddSyncedProjectModal onClose={() => setShowAddSynced(false)} />}
     </div>
   )
 }

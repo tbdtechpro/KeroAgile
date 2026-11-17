@@ -17,6 +17,8 @@ export function useRoute(): [Route, (r: Route, opts?: NavigateOptions) => void] 
 
   const navigate = useCallback((r: Route, opts?: NavigateOptions) => {
     const url = formatRoute(r)
+    // Already there: a second entry would make Back appear to do nothing.
+    if (url === window.location.pathname) return
     if (opts?.replace) {
       window.history.replaceState(null, '', url)
     } else {

@@ -5,6 +5,8 @@ import { shouldRetry } from './api/retry'
 import LoginPage from './pages/LoginPage'
 import BoardPage from './pages/BoardPage'
 import SyncSettingsPage from './pages/SyncSettingsPage'
+import AppHeader from './components/AppHeader'
+import ErrorBoundary from './components/ErrorBoundary'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -44,36 +46,40 @@ function AppShell() {
     return <LoginPage onLogin={handleLogin} />
   }
 
+  const nav = (
+    <nav className="flex items-center gap-4">
+      <button
+        onClick={() => setPage('board')}
+        className={`text-xs transition-opacity ${page === 'board' ? 'text-white' : 'text-white opacity-60 hover:opacity-100'}`}
+      >
+        Board
+      </button>
+      <button
+        onClick={() => setPage('sync')}
+        className={`text-xs transition-opacity ${page === 'sync' ? 'text-white' : 'text-white opacity-60 hover:opacity-100'}`}
+      >
+        Sync
+      </button>
+      <button
+        onClick={handleLogout}
+        className="text-xs text-white opacity-70 hover:opacity-100 transition-opacity"
+      >
+        Sign out
+      </button>
+    </nav>
+  )
+
   return (
     <div className="flex flex-col h-screen">
-      <header
-        className="flex items-center justify-between px-4 shrink-0"
-        style={{ background: 'var(--ka-accent)', height: '48px' }}
-      >
-        <span className="font-bold text-white">⬡ KeroAgile</span>
-        <nav className="flex items-center gap-4">
-          <button
-            onClick={() => setPage('board')}
-            className={`text-xs transition-opacity ${page === 'board' ? 'text-white' : 'text-white opacity-60 hover:opacity-100'}`}
-          >
-            Board
-          </button>
-          <button
-            onClick={() => setPage('sync')}
-            className={`text-xs transition-opacity ${page === 'sync' ? 'text-white' : 'text-white opacity-60 hover:opacity-100'}`}
-          >
-            Sync
-          </button>
-          <button
-            onClick={handleLogout}
-            className="text-xs text-white opacity-70 hover:opacity-100 transition-opacity"
-          >
-            Sign out
-          </button>
-        </nav>
-      </header>
-
-      {page === 'board' ? <BoardPage /> : <SyncSettingsPage />}
+      {/* The board page draws the header itself, with the open project's name. */}
+      {page === 'board' ? (
+        <ErrorBoundary key="board"><BoardPage nav={nav} /></ErrorBoundary>
+      ) : (
+        <>
+          <AppHeader>{nav}</AppHeader>
+          <ErrorBoundary key="sync"><SyncSettingsPage /></ErrorBoundary>
+        </>
+      )}
 
       {expired && (
         <div className="fixed inset-0 z-[100] overflow-auto" role="dialog" aria-modal="true" style={{ background: 'var(--ka-bg)' }}>

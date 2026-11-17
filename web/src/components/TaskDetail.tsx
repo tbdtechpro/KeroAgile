@@ -33,18 +33,22 @@ export default function TaskDetail({
   onClose,
   onEdit,
   onToast,
+  onOpenTicket,
 }: {
   task: Task
   onClose: () => void
   onEdit: () => void
   onToast: (msg: string, type: 'success' | 'error') => void
+  /** Show another ticket (a blocker or a ticket this one blocks). */
+  onOpenTicket?: (projectId: string, taskId: string) => void
 }) {
   const deleteTask = useDeleteTask()
   const removeBlocker = useRemoveBlocker()
   const [confirmDelete, setConfirmDelete] = useState(false)
 
-  function handleBlockerClick(_blockerProjectId: string, _taskId: string) {
-    onClose()
+  function handleBlockerClick(blockerProjectId: string, taskId: string) {
+    if (onOpenTicket) onOpenTicket(blockerProjectId, taskId)
+    else onClose()
   }
 
   async function handleDelete() {
@@ -64,15 +68,8 @@ export default function TaskDetail({
 
   return (
     <div
-      className={[
-        'flex flex-col border-l overflow-y-auto',
-        // Mobile: full-screen overlay; desktop: 320px right panel
-        'fixed md:static md:shrink-0',
-        'inset-0 md:inset-auto',
-        'top-12 md:top-auto',
-        'z-30 md:z-auto',
-        'w-full md:w-80',
-      ].join(' ')}
+      // Fills the page's detail panel (the remaining width).
+      className="flex flex-col h-full w-full overflow-y-auto"
       style={{ borderColor: '#1e293b', background: 'var(--ka-bg)' }}
     >
       {/* Header */}

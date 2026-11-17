@@ -20,6 +20,13 @@ export type BoardKeysInput = {
   /** The sprint `s` adds to (the one chosen in the sidebar). */
   sprint: { id: number; name: string } | null
   filter: string
+  /**
+   * Set when the board moved the selection by itself (the ticket changed
+   * elsewhere): ticket keys then do nothing until the user moves (j/k).
+   */
+  notice?: string | null
+  /** The user moved: the selection is theirs again. */
+  confirm?: () => void
   select: (id: string) => void
   newTicket: () => void
   edit: (task: Task) => void
@@ -33,6 +40,9 @@ export type BoardKeysInput = {
 // Keys pressed on their own while the delete question is up; they neither
 // answer nor cancel it (Shift is held for "Y").
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph'])
+
+// Keys that act on the selected ticket.
+const TICKET_ACTIONS = new Set<Action>(['edit', 'note', 'moveNext', 'movePrev', 'delete', 'sprintAdd', 'sprintRemove', 'copy'])
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -55,7 +65,8 @@ export function useBoardKeys(b: BoardKeysInput): { prompt: string | null; help: 
   const deleteTask = useDeleteTask()
   const [pending, setPending] = useState<{ id: string; title: string } | null>(null)
   const [help, setHelp] = useState(false)
-  // The question belongs to its ticket: choosing another drops it.
+  // The question belongs to its ticket: choosing another drops it for good.
+  if (pending && pending.id !== b.selected?.id) setPending(null)
   const asking = pending && pending.id === b.selected?.id ? pending : null
 
   function panelBox(p: Panel): HTMLElement | null {
@@ -86,6 +97,7 @@ export function useBoardKeys(b: BoardKeysInput): { prompt: string | null; help: 
     switch (action) {
       case 'next':
       case 'prev': {
+        b.confirm?.()
         if (panel === 'detail') {
           panelBox('detail')?.querySelector<HTMLElement>('[data-scroll]')?.scrollBy?.({ top: action === 'next' ? 48 : -48 })
           return true
@@ -143,6 +155,10 @@ export function useBoardKeys(b: BoardKeysInput): { prompt: string | null; help: 
     }
     // The rest act on the selected ticket, from any panel.
     if (!sel) return false
+    if (b.notice && TICKET_ACTIONS.has(action)) {
+      b.toast(`Now showing ${sel.id}: press j or k, or click a row, before acting on it`, 'info')
+      return true
+    }
     switch (action) {
       case 'edit':
         // The full copy (with blocker titles) when it has been read.
@@ -182,23 +198,27 @@ export function useBoardKeys(b: BoardKeysInput): { prompt: string | null; help: 
     return false
   }
 
+  // The delete question hears the next key first (in the capture phase,
+  // before any panel's own keys): it answers or cancels whatever the key is.
+  const onAnswer = useEffectEvent((e: KeyboardEvent) => {
+    if (!asking || MODIFIERS.has(e.key)) return
+    setPending(null)
+    const typing = isTextField(e.target)
+    const chord = e.ctrlKey || e.metaKey || e.altKey
+    if (!typing && !chord && (e.key === 'y' || e.key === 'Y')) remove(asking.id)
+    else b.toast('delete cancelled', 'info')
+    // As in the terminal UI the answer is used up, unless it was typed in a
+    // field or is a browser shortcut.
+    if (!typing && !chord) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  })
+
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || !b.enabled) return
     // A form or dialog (the edit form, the key list, the sign-in overlay) owns the keys.
     if (document.querySelector('[aria-modal="true"]')) return
-
-    if (asking) {
-      if (MODIFIERS.has(e.key)) return
-      setPending(null)
-      const typing = isTextField(e.target)
-      const chord = e.ctrlKey || e.metaKey || e.altKey
-      if (!typing && !chord && (e.key === 'y' || e.key === 'Y')) remove(asking.id)
-      else b.toast('delete cancelled', 'info')
-      // As in the terminal UI the answer is used up, unless it was typed in a
-      // field or is a browser shortcut.
-      if (!typing && !chord) e.preventDefault()
-      return
-    }
 
     const panel = panelOf(e.target) ?? b.focus
     const action = keyAction(e, panel)
@@ -206,9 +226,14 @@ export function useBoardKeys(b: BoardKeysInput): { prompt: string | null; help: 
   })
 
   useEffect(() => {
+    const answer = (e: KeyboardEvent) => onAnswer(e)
     const listener = (e: KeyboardEvent) => onKey(e)
+    window.addEventListener('keydown', answer, true)
     window.addEventListener('keydown', listener)
-    return () => window.removeEventListener('keydown', listener)
+    return () => {
+      window.removeEventListener('keydown', answer, true)
+      window.removeEventListener('keydown', listener)
+    }
   }, [])
 
   return {

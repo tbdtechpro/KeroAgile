@@ -41,12 +41,18 @@ const Dot = () => <span aria-hidden style={muted}>·</span>
  */
 export default function TaskDetail({
   task: listed,
+  away,
+  onDraft,
   onClose,
   onEdit,
   onToast,
   onOpenTicket,
 }: {
   task: Task
+  /** Why this ticket, kept on show while being written in, is not on the board. */
+  away?: string | null
+  /** The note box holds unsent text (true) or not. */
+  onDraft?: (taskId: string, has: boolean) => void
   onClose: () => void
   /** Open the edit form on the ticket as shown (the full copy once loaded). */
   onEdit: (task: Task) => void
@@ -123,7 +129,14 @@ export default function TaskDetail({
             <select
               aria-label="Status"
               value={task.status}
-              onChange={e => move(e.target.value as Status)}
+              onChange={e => {
+                move(e.target.value as Status)
+                // Picked: back to the panel, so the next key is a board key
+                // and not the select's type-ahead.
+                const panel = e.target.closest<HTMLElement>('[data-panel]')
+                e.target.blur()
+                panel?.focus()
+              }}
               className="rounded px-1 py-0.5 border text-xs"
               style={{ background: tint(STATUS_COLORS[task.status], 13), borderColor: 'transparent', color: STATUS_COLORS[task.status] }}
             >
@@ -163,6 +176,11 @@ export default function TaskDetail({
 
       {/* Body */}
       <div className="px-4 py-4 flex flex-col gap-4 flex-1">
+        {away && (
+          <p role="status" className="text-xs rounded border px-2 py-1" style={{ borderColor: 'var(--ka-orange)', color: 'var(--ka-orange)' }}>
+            {away}
+          </p>
+        )}
         <div>
           {task.blockers && task.blockers.length > 0 && (
             <span className="text-sm mr-1" style={{ color: 'var(--ka-red)' }}>⚠</span>
@@ -200,7 +218,7 @@ export default function TaskDetail({
           }
         />
 
-        <TicketRecords task={task} onToast={onToast} />
+        <TicketRecords task={task} onToast={onToast} onDraft={onDraft} />
 
         <p className="text-xs" style={muted}>Updated {new Date(task.updated_at).toLocaleString()}</p>
       </div>

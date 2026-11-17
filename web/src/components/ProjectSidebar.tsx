@@ -255,7 +255,7 @@ export default function ProjectSidebar({
         <UnfiledFiles projectId={projectId} onToast={onToast} />
       </div>
     </div>
-    {showAddSynced && <AddSyncedProjectModal onClose={() => setShowAddSynced(false)} />}
+    {showAddSynced && <AddSyncedProjectModal onClose={() => { setShowAddSynced(false); focusBox() }} />}
     </>
   )
 }

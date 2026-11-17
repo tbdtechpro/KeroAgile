@@ -154,11 +154,15 @@ describe('ProjectSidebar', () => {
     await screen.findByText('Alpha')
     fireEvent.click(screen.getByText('+ Add synced project'))
     const field = [...document.querySelectorAll('input')].pop()
-    const ev = press(field!, { key: 'Escape' })
+    const ev = press(field!, { key: 'k' })
     const ev2 = press([...document.querySelectorAll('button')].pop()!, { key: 'j' })
     expect(ev.defaultPrevented).toBe(false)
     expect(ev2.defaultPrevented).toBe(false)
     expect(onSelectProject).not.toHaveBeenCalled()
+    // Escape is the dialog's own: it closes it, and focus goes back to the sidebar.
+    fireEvent.keyDown(field!, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Add synced project' })).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(screen.getByTestId('project-sidebar'))
   })
 
   test.each(['textarea', 'select', 'button'])('keys from a %s inside the sidebar are ignored', async tag => {

@@ -26,13 +26,15 @@ export function AddSyncedProjectModal({ onClose }: Props) {
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-      <div role="dialog" aria-modal="true" aria-label="Add synced project" className="rounded-xl shadow-xl p-6 w-full max-w-md space-y-4"
+      <div role="dialog" aria-modal="true" aria-label="Add synced project"
+        onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); onClose() } }}
+        className="rounded-xl shadow-xl p-6 w-full max-w-md space-y-4"
         style={{ background: 'var(--ka-bg)', border: '1px solid var(--ka-accent)', color: 'var(--ka-text)' }}>
         <h2 className="text-lg font-semibold">Add Synced Project</h2>
         <p className="text-sm" style={{ color: 'var(--ka-muted)' }}>
           Connect to a primary KeroAgile install and sync one of its shared projects to this device.
         </p>
-        <input className="w-full border rounded px-2 py-1 text-sm"
+        <input autoFocus className="w-full border rounded px-2 py-1 text-sm"
           style={inputStyle} placeholder="Primary URL (https://...)"
           value={url} onChange={e => setUrl(e.target.value)} />
         <input className="w-full border rounded px-2 py-1 text-sm"

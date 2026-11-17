@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useProjects, useTasks, useSprints } from '../api/queries'
 import type { SprintSummary, Task } from '../api/types'
 import { useToast } from '../hooks/useToast'
 import { useRoute } from '../hooks/useRoute'
 import { useBoardKeys } from '../hooks/useBoardKeys'
 import { getCurrentUserId } from '../api/client'
-import { groupTasks, neighbourOf, revealOptions, visibleIds } from '../lib/board'
-import type { Panel } from '../lib/keys'
+import { groupTasks, neighbourOf, revealOptions, STATUS_LABEL, visibleIds } from '../lib/board'
+import { isTextField, type Panel } from '../lib/keys'
 import { sortAndFilterProjects, type SprintFilter } from '../lib/projects'
 import { tint } from '../lib/colour'
 import AppHeader from '../components/AppHeader'
@@ -29,6 +29,25 @@ type Scope = { projectId: string | null; sprint: SprintFilter; chosenSprintId: n
 
 const ALL: SprintFilter = { kind: 'all' }
 const muted = { color: 'var(--ka-muted)' }
+
+// A ticket changed from this page in the last few seconds (moved, edited,
+// deleted): when it leaves the board the user expects the selection to move.
+const OWN_CHANGE_MS = 10_000
+function changedHere(qc: QueryClient, id: string): boolean {
+  const since = Date.now() - OWN_CHANGE_MS
+  return qc.getMutationCache().getAll().some(m => {
+    const v = m.state.variables
+    const target = typeof v === 'string' ? v : v && typeof v === 'object' ? (v as { id?: unknown }).id : undefined
+    return target === id && m.state.submittedAt >= since
+  })
+}
+
+// A box the user writes in (not a select, which is picked from).
+function holdsText(target: EventTarget | null): boolean {
+  return isTextField(target) && !(target instanceof HTMLSelectElement)
+}
+
+type LastOn = { id: string; ids: string[]; key: string; task: Task }
 
 function scopeCaption(scope: Scope, sprints: SprintSummary[]): string {
   const name = (id: number) => sprints.find(s => s.sprint.id === id)?.sprint.name ?? `sprint ${id}`
@@ -68,7 +87,15 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
   const [focus, setFocus] = useState<Panel>('board')
   const [modal, setModal] = useState<ModalState>({ open: false })
   const [revealedKey, setRevealedKey] = useState<string | null>(null)
-  const [lastOn, setLastOn] = useState<{ id: string; ids: string[]; key: string } | null>(null)
+  const [lastOn, setLastOn] = useState<LastOn | null>(null)
+  // The ticket whose note box holds unsent text, and the one whose text box
+  // has the cursor: either keeps that ticket on show while it is written in.
+  const [draftFor, setDraftFor] = useState<string | null>(null)
+  const [typingFor, setTypingFor] = useState<string | null>(null)
+  // Set when the board moved the selection by itself (the ticket moved or
+  // went elsewhere); ticket keys wait until the user moves or picks a row.
+  const [notice, setNotice] = useState<string | null>(null)
+  const [leftSeen, setLeftSeen] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const qc = useQueryClient()
   const { toasts, push: pushToast, dismiss } = useToast()
@@ -105,33 +132,87 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
 
   // The ticket named in the URL when it is a row on show. When a refresh, a
   // move or a filter takes it off the board, its neighbour (the URL follows);
-  // otherwise the first row, as the terminal UI's cursor starts there.
+  // otherwise the first row, as the terminal UI's cursor starts there. A
+  // ticket being written in (a note drafted, a box with the cursor) stays on
+  // show even off the board, so the text is not lost.
   const ids = visibleIds(sections)
   const idsKey = ids.join(' ')
   const want = route.ticketId
   const wantOn = !!want && ids.includes(want)
-  if (wantOn && (lastOn?.id !== want || lastOn.key !== idsKey)) setLastOn({ id: want, ids, key: idsKey })
-  const standIn = want && !wantOn && lastOn?.id === want ? neighbourOf(ids, want, lastOn.ids) : null
-  const selectedId = wantOn ? want : standIn ?? ids[0] ?? null
-  const selected = tasks.find(t => t.id === selectedId) ?? null
+  const shownOn = wantOn ? want : want ? null : ids[0] ?? null
+  const shownTask = shownOn ? tasks.find(t => t.id === shownOn) ?? null : null
+  if (shownOn && shownTask && (lastOn?.id !== shownOn || lastOn.key !== idsKey || lastOn.task !== shownTask)) {
+    setLastOn({ id: shownOn, ids, key: idsKey, task: shownTask })
+  }
+  const holdId = draftFor ?? typingFor
+  const heldFound = holdId && (want === null || want === holdId)
+    ? tasks.find(t => t.id === holdId) ?? (lastOn?.id === holdId ? lastOn.task : null)
+    : null
+  const heldTask = heldFound && heldFound.project_id === projectId ? heldFound : null
+  const standIn = !heldTask && want && !wantOn && lastOn?.id === want ? neighbourOf(ids, want, lastOn.ids) : null
+  const selectedId = heldTask ? heldTask.id : wantOn ? want : standIn ?? ids[0] ?? null
+  const selected = heldTask ?? tasks.find(t => t.id === selectedId) ?? null
+  // Why a held ticket is not a row: deleted, or moved out of view.
+  let away: string | null = null
+  if (heldTask && !ids.includes(heldTask.id)) {
+    const now = tasks.find(t => t.id === heldTask.id)
+    away = now
+      ? `${now.id} is now ${STATUS_LABEL[now.status]} and off the board; it stays on show while you write.`
+      : `${heldTask.id} is no longer on the board (deleted or moved elsewhere). Your text is kept while you stay on it; copy it before you leave.`
+  }
+
+  // Why the board moved the selection, when nobody here asked: the ticket
+  // changed elsewhere (another status, deleted). A filter, a sprint or the
+  // user's own move, edit or delete moving it is not news.
+  let leftWhy: string | null = null
+  if (standIn && want && lastOn && !changedHere(qc, want)) {
+    const now = tasks.find(t => t.id === want)
+    if (!now) leftWhy = `${want} is no longer on the board; now showing ${standIn}`
+    else if (now.status !== lastOn.task.status) leftWhy = `${want} moved to ${STATUS_LABEL[now.status]}; now showing ${standIn}`
+    else if (now.updated_at !== lastOn.task.updated_at) leftWhy = `${want} changed and left the board; now showing ${standIn}`
+  }
+
+  // Said once per move (while the URL catches up the same move is seen again).
+  const leftKey = leftWhy ? `${want}>${standIn}` : null
+  if (leftKey !== leftSeen) {
+    setLeftSeen(leftKey)
+    if (leftWhy) setNotice(leftWhy)
+  }
 
   useEffect(() => {
     if (standIn) navigate({ projectId, ticketId: standIn }, { replace: true })
   }, [standIn, projectId, navigate])
 
-  function selectProject(id: string) {
-    if (id !== projectId) navigate({ projectId: id, ticketId: null })
+  const onDraft = useCallback((id: string, has: boolean) => {
+    setDraftFor(cur => (has ? id : cur === id ? null : cur))
+  }, [])
+
+  function selectProject(id: string, opts?: { replace?: boolean }) {
+    setNotice(null)
+    if (id !== projectId) navigate({ projectId: id, ticketId: null }, opts)
   }
 
   function selectTicket(id: string) {
+    setNotice(null)
     navigate({ projectId, ticketId: id }, { replace: true })
   }
 
   // Select a ticket wherever it is: switch project if it is in another (its
   // board reveals it once loaded), else undo what hides it here. Pushes the URL.
   function revealTicket(id: string, pid: string | null = projectId) {
+    setNotice(null)
     if (pid === projectId) unhide(id)
     navigate({ projectId: pid, ticketId: id })
+  }
+
+  // Focus back to the panel that had it (after a form or dialog closes).
+  function focusPanel(p: Panel) {
+    rootRef.current?.querySelector<HTMLElement>(`[data-panel="${p}"]`)?.focus()
+  }
+
+  function closeModal() {
+    setModal({ open: false })
+    focusPanel(focus)
   }
 
   // Choosing a sprint filters the board to it and makes it the target of s/S;
@@ -149,6 +230,8 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
     selected,
     sprint: chosen === null ? null : { id: chosen, name: sprints.find(s => s.sprint.id === chosen)?.sprint.name ?? `sprint ${chosen}` },
     filter: scope.filter,
+    notice,
+    confirm: () => setNotice(null),
     select: selectTicket,
     newTicket: () => setModal({ open: true }),
     edit: t => setModal({ open: true, task: t }),
@@ -225,7 +308,11 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
           tabIndex={0}
           className="shrink-0 min-h-[60vh] md:shrink md:min-h-0 md:flex-1 min-w-0 rounded border overflow-hidden outline-none"
           style={{ borderColor: focus === 'detail' ? 'var(--ka-accent)' : tint('var(--ka-muted)', 40) }}
-          onFocus={() => setFocus('detail')}
+          onFocus={e => {
+            setFocus('detail')
+            setTypingFor(holdsText(e.target) && selected ? selected.id : null)
+          }}
+          onBlur={() => setTypingFor(null)}
         >
           {selected ? (
             // A ticket that fails to render blanks only this panel; choosing
@@ -233,6 +320,8 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
             <ErrorBoundary key={selected.id} title="This ticket failed to show.">
               <TaskDetail
                 task={selected}
+                away={away}
+                onDraft={onDraft}
                 onClose={() => navigate({ projectId, ticketId: null }, { replace: true })}
                 onEdit={t => setModal({ open: true, task: t })}
                 onToast={pushToast}
@@ -251,7 +340,7 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
     <div ref={rootRef} className="flex flex-col flex-1 min-h-0">
       <AppHeader title={project?.name}>{nav}</AppHeader>
       {body}
-      <StatusBar message={toasts[toasts.length - 1] ?? null} onDismiss={dismiss} prompt={boardKeys.prompt}>
+      <StatusBar message={toasts[toasts.length - 1] ?? null} onDismiss={dismiss} prompt={boardKeys.prompt ?? notice}>
         <SyncStatus />
       </StatusBar>
       {modal.open && projectId && (
@@ -259,7 +348,7 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
           projectId={projectId}
           initialStatus={modal.task ? undefined : 'backlog'}
           task={modal.task}
-          onClose={() => setModal({ open: false })}
+          onClose={closeModal}
           onSuccess={msg => pushToast(msg, 'success')}
         />
       )}

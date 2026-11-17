@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Task } from '../api/types'
 import { useAddNote } from '../api/queries'
 import FileList from './FileList'
@@ -15,9 +15,12 @@ const muted = { color: 'var(--ka-muted)' }
 export default function TicketRecords({
   task,
   onToast,
+  onDraft,
 }: {
   task: Task
   onToast: (msg: string, type: 'success' | 'error') => void
+  /** The note box holds unsent text (true) or not. */
+  onDraft?: (taskId: string, has: boolean) => void
 }) {
   const notes = task.notes ?? []
   const files = task.artifacts ?? []
@@ -38,7 +41,7 @@ export default function TicketRecords({
             </li>
           ))}
         </ol>
-        <NoteBox key={task.id} taskId={task.id} onToast={onToast} />
+        <NoteBox key={task.id} taskId={task.id} onToast={onToast} onDraft={onDraft} />
       </div>
       {links.length > 0 && (
         <div>
@@ -74,9 +77,25 @@ export default function TicketRecords({
 
 // The inline note box: Enter adds the note, Shift+Enter starts a new line.
 // Keyed by ticket, so a draft never carries over to another ticket.
-function NoteBox({ taskId, onToast }: { taskId: string; onToast: (msg: string, type: 'success' | 'error') => void }) {
+function NoteBox({
+  taskId,
+  onToast,
+  onDraft,
+}: {
+  taskId: string
+  onToast: (msg: string, type: 'success' | 'error') => void
+  onDraft?: (taskId: string, has: boolean) => void
+}) {
   const addNote = useAddNote()
   const [draft, setDraft] = useState('')
+  const has = draft !== ''
+
+  // Tell the page while there is unsent text, so it keeps this ticket on show.
+  useEffect(() => {
+    if (!onDraft) return
+    onDraft(taskId, has)
+    return () => onDraft(taskId, false)
+  }, [onDraft, taskId, has])
 
   async function submit() {
     const body = draft.trim()

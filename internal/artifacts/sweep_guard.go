@@ -62,6 +62,9 @@ const (
 // value: api_secret = "…", "apiKey": "…", DB_PASSWORD: … and the like.
 var secretAssign = regexp.MustCompile(`(?i)["']?[a-z0-9_.\-]*(?:secret|passw(?:or)?d|token|api[_\-]?key|access[_\-]?key|private[_\-]?key|auth[_\-]?key)[a-z0-9_.\-]*["']?[ \t]*[:=][ \t]*["']?([^\s"',;]*)`)
 
+// lineSetting is secretAssign anchored to the start of a line.
+var lineSetting = regexp.MustCompile(`(?im)^[ \t]*` + strings.TrimPrefix(secretAssign.String(), "(?i)"))
+
 // secretFormats are secrets recognisable by their own shape.
 var secretFormats = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----|\bgh[pousr]_[A-Za-z0-9]{36,}|\bgithub_pat_[A-Za-z0-9_]{22,}|\bsk-ant-[A-Za-z0-9_\-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9\-]{10,}`)
 
@@ -92,6 +95,7 @@ func contentVerdict(path string) string {
 	buf := make([]byte, scanChunk)
 	var carry []byte
 	var order binary.ByteOrder
+	binFile := false
 	first := true
 	for {
 		n, err := io.ReadFull(f, buf)
@@ -104,13 +108,14 @@ func contentVerdict(path string) string {
 				return "database"
 			}
 			order = utf16Order(data)
+			binFile = order == nil && bytes.IndexByte(data[:min(len(data), 8<<10)], 0) >= 0
 			first = false
 		}
 		text := data
 		if order != nil {
 			text = decodeUTF16(data[:len(data)&^1], order)
 		}
-		if holdsSecret(text) {
+		if holdsSecret(text, binFile) {
 			return "secret"
 		}
 		if err != nil { // io.EOF or io.ErrUnexpectedEOF: that was the last chunk
@@ -121,17 +126,31 @@ func contentVerdict(path string) string {
 	}
 }
 
-// holdsSecret reports whether text contains a key in a known format or, if
-// it is text, a secret-named setting with a real-looking value.
-func holdsSecret(text []byte) bool {
+// holdsSecret reports whether text holds a key in a known format, or a
+// secret-named setting with a real-looking value. Whether the file is binary
+// is decided once, from its start, so a stray NUL cannot hide a setting in a
+// text file. In a binary file a setting counts only where it begins a line
+// or a NUL-separated string, so bytes that merely spell "token=..." in the
+// middle of a ROM dump do not cost the file.
+func holdsSecret(text []byte, binFile bool) bool {
 	if secretFormats.Match(text) {
 		return true
 	}
-	if bytes.IndexByte(text, 0) >= 0 {
-		return false
+	if !binFile {
+		return realSetting(secretAssign.FindAllSubmatch(text, -1))
 	}
-	for _, m := range secretAssign.FindAllSubmatch(text, -1) {
-		v := string(m[1])
+	for _, run := range bytes.Split(text, []byte{0}) {
+		if realSetting(lineSetting.FindAllSubmatch(run, -1)) {
+			return true
+		}
+	}
+	return false
+}
+
+// realSetting reports whether any matched setting has a real-looking value.
+func realSetting(matches [][][]byte) bool {
+	for _, m := range matches {
+		v := string(m[len(m)-1])
 		if len(v) >= minSecretLen && !placeholder(v) {
 			return true
 		}

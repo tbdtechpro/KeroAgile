@@ -232,3 +232,21 @@ func utf16le(s string) string {
 	}
 	return b.String()
 }
+
+// Review finding 3: one stray NUL must not hide a setting. Whether a file is
+// text is decided once, from its start; in binary files a setting is still
+// found when it begins a line or a NUL-separated string.
+func TestSweep_StrayNULDoesNotHideASetting(t *testing.T) {
+	secret := `api_secret = "9f3c2a7d41b85e60c1d2e3f4a5b6c7d8"` + "\n"
+	f := newFixture(t, nil)
+	dir := scratch(t, map[string]string{
+		"config.toml": strings.Repeat("name = \"value\"\n", 1000) + "\x00" + secret,
+		"dump.bin":    "\x00\x01\x02bin\x00" + secret + "\x00\xff",
+		"rom.bin":     "\x00\xff\x10token=ABCDEFGHIJKLMNOP\x00\x7f",
+	})
+
+	res := f.sweep(t, dir)
+
+	assert.Equal(t, []string{"rom.bin"}, names(t, f))
+	assert.Equal(t, 2, res.Reasons["secret"])
+}

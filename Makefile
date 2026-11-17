@@ -1,4 +1,4 @@
-.PHONY: build build-web install test clean
+.PHONY: build build-web install test test-web clean
 
 build:
 	go build -o KeroAgile ./cmd/keroagile/
@@ -18,6 +18,9 @@ install:
 
 test:
 	go test $(shell go list ./... | grep -v '/web/')
+
+test-web:
+	cd web && npm test
 
 clean:
 	rm -f KeroAgile

@@ -1,3 +1,4 @@
+import { tint } from '../lib/colour'
 import { useState } from 'react'
 import type { Task } from '../api/types'
 import { useDeleteTask, useRemoveBlocker } from '../api/queries'
@@ -113,7 +114,7 @@ export default function TaskDetail({
           <span
             className="text-xs px-2 py-0.5 rounded"
             style={{
-              background: STATUS_COLORS[task.status] + '22',
+              background: tint(STATUS_COLORS[task.status], 13),
               color: STATUS_COLORS[task.status],
             }}
           >
@@ -122,7 +123,7 @@ export default function TaskDetail({
           <span
             className="text-xs px-2 py-0.5 rounded"
             style={{
-              background: PRIORITY_COLORS[task.priority] + '22',
+              background: tint(PRIORITY_COLORS[task.priority], 13),
               color: PRIORITY_COLORS[task.priority],
             }}
           >

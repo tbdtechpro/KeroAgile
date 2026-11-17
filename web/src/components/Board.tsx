@@ -1,3 +1,4 @@
+import { tint } from '../lib/colour'
 import { useState } from 'react'
 import {
   DndContext,
@@ -59,7 +60,7 @@ function TaskCard({
         <span
           className="text-xs px-1.5 py-0.5 rounded"
           style={{
-            background: PRIORITY_COLORS[task.priority] + '33',
+            background: tint(PRIORITY_COLORS[task.priority], 20),
             color: PRIORITY_COLORS[task.priority],
           }}
         >

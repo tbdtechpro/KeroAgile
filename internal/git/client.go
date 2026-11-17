@@ -59,6 +59,14 @@ func RemoteURL(dir string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// HasRemote reports whether the checkout at dir has any remote, whatever its
+// name. gh finds pull requests through a remote, so without one there are
+// none to find.
+func HasRemote(dir string) bool {
+	out, err := exec.Command("git", "-C", dir, "remote").Output()
+	return err == nil && strings.TrimSpace(string(out)) != ""
+}
+
 // Available returns true if the git binary is found.
 func Available() bool {
 	_, err := exec.LookPath("git")

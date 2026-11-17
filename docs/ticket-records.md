@@ -50,8 +50,13 @@ Files are copied into a holding area beside the database (`~/.config/keroagile/a
 Claude may not attach everything. A Claude Code Stop hook runs after every turn. It keeps the new or changed files in the session's scratch folder as **unfiled** files of the project the session is working in. It also runs `git scan`. Add it once, at user level, so it covers every project:
 
 ```bash
-KeroAgile hook print               # prints the snippet for ~/.claude/settings.json
+contrib/install-claude-hook.sh install --dry-run   # show the change to ~/.claude/settings.json
+contrib/install-claude-hook.sh install             # make it (the old file is saved beside it)
+contrib/install-claude-hook.sh test ~/code/myapp   # run the hook once for a project folder
+contrib/install-claude-hook.sh uninstall           # take it out again
 ```
+
+The script changes only the KeroAgile entry and leaves your other settings and hooks alone; running it twice adds one hook. It needs `jq`. To edit the file by hand instead, `KeroAgile hook print` prints the snippet. Claude Code reads hooks when a session starts, so the hook applies to sessions started afterwards.
 
 The hook needs Claude Code 2.1.257 or later, and it always exits successfully. It does nothing for sessions outside any project's directory; `artifacts status` lists those directories. The sweep skips:
 

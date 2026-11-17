@@ -142,4 +142,42 @@ describe('ProjectSidebar', () => {
     fireEvent.submit(name.closest('form')!)
     await waitFor(() => expect(mocked.createSprint).toHaveBeenCalledWith('Next', 'AA'))
   })
+
+  function press(target: Element, init: KeyboardEventInit) {
+    const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+    target.dispatchEvent(ev)
+    return ev
+  }
+
+  test('keys from a modal opened by the sidebar are neither handled nor prevented', async () => {
+    const { onSelectProject } = setup()
+    await screen.findByText('Alpha')
+    fireEvent.click(screen.getByText('+ Add synced project'))
+    const field = [...document.querySelectorAll('input')].pop()
+    const ev = press(field!, { key: 'Escape' })
+    const ev2 = press([...document.querySelectorAll('button')].pop()!, { key: 'j' })
+    expect(ev.defaultPrevented).toBe(false)
+    expect(ev2.defaultPrevented).toBe(false)
+    expect(onSelectProject).not.toHaveBeenCalled()
+  })
+
+  test.each(['textarea', 'select', 'button'])('keys from a %s inside the sidebar are ignored', async tag => {
+    const { box, onSelectProject } = setup()
+    await screen.findByText('Alpha')
+    const el = document.createElement(tag)
+    box().appendChild(el)
+    const ev = press(el, { key: 'j' })
+    expect(ev.defaultPrevented).toBe(false)
+    expect(onSelectProject).not.toHaveBeenCalled()
+  })
+
+  test('Ctrl, Cmd and Alt combinations are neither handled nor prevented', async () => {
+    const { box, onSelectProject } = setup()
+    await screen.findByText('Alpha')
+    for (const mod of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      expect(press(box(), { key: 'j', ...mod }).defaultPrevented).toBe(false)
+      expect(press(box(), { key: 'Enter', ...mod }).defaultPrevented).toBe(false)
+    }
+    expect(onSelectProject).not.toHaveBeenCalled()
+  })
 })

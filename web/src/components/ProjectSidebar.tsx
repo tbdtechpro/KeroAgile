@@ -91,7 +91,9 @@ export default function ProjectSidebar({
 
   function onKeyDown(e: React.KeyboardEvent) {
     // Keys typed in the filter box or the new-sprint form are not list keys.
-    if (e.target instanceof HTMLInputElement) return
+    // Nor are keys from other fields and buttons, or Ctrl/Cmd/Alt combinations.
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    if (e.target instanceof Element && e.target.closest('input, textarea, select, button, [contenteditable]')) return
     const down = e.key === 'j' || e.key === 'ArrowDown'
     const up = e.key === 'k' || e.key === 'ArrowUp'
     let handled = true
@@ -128,6 +130,7 @@ export default function ProjectSidebar({
   })
 
   return (
+    <>
     <div
       ref={boxRef}
       data-testid="project-sidebar"
@@ -250,7 +253,8 @@ export default function ProjectSidebar({
         </button>
         <UnfiledFiles projectId={projectId} onToast={onToast} />
       </div>
-      {showAddSynced && <AddSyncedProjectModal onClose={() => setShowAddSynced(false)} />}
     </div>
+    {showAddSynced && <AddSyncedProjectModal onClose={() => setShowAddSynced(false)} />}
+    </>
   )
 }

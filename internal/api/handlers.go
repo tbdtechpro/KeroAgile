@@ -46,7 +46,32 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, projects)
+	counts, err := s.svc.TaskCounts()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	rows := make([]projectRow, 0, len(projects))
+	for _, p := range projects {
+		row := projectRow{Project: p, Counts: map[domain.Status]int{}}
+		for _, st := range []domain.Status{domain.StatusBacklog, domain.StatusTodo, domain.StatusInProgress, domain.StatusReview, domain.StatusDone} {
+			n := counts[p.ID][st]
+			row.Counts[st] = n
+			if st != domain.StatusDone {
+				row.Open += n
+			}
+		}
+		rows = append(rows, row)
+	}
+	writeJSON(w, http.StatusOK, rows)
+}
+
+// projectRow is a project as GET /api/projects lists it: every Project field
+// plus ticket counts per status (every status present) and the open total.
+type projectRow struct {
+	*domain.Project
+	Counts map[domain.Status]int `json:"counts"`
+	Open   int                   `json:"open"`
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
@@ -72,6 +97,10 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	projectID := r.URL.Query().Get("project_id")
+	if projectID == "" {
+		writeErr(w, http.StatusBadRequest, "project_id is required")
+		return
+	}
 	filters := domain.TaskFilters{}
 	if st := r.URL.Query().Get("status"); st != "" {
 		v := domain.Status(st)

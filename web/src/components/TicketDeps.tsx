@@ -12,6 +12,8 @@ function projectOf(id: string): string {
   return i > 0 ? id.slice(0, i) : ''
 }
 
+// A chip is a button (Tab reaches it, Enter opens the ticket), with the
+// remove button beside it rather than inside it.
 function Chip({
   t,
   own,
@@ -31,27 +33,29 @@ function Chip({
   const cross = projectId !== own
   return (
     <span
-      className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded cursor-pointer max-w-full"
-      style={cross ? { background: '#1e3a5f', color: '#93c5fd' } : colours}
-      onClick={() => onOpen(projectId, t.id)}
-      title={t.title || t.id}
+      className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded max-w-full"
+      style={cross ? { background: 'var(--ka-blue-bg)', color: 'var(--ka-blue)' } : colours}
     >
-      {(cross || mark) && <span>{cross ? '↗' : mark}</span>}
-      <span className="shrink-0">{t.id}</span>
-      {t.title && <span className="opacity-75 truncate">{short(t.title)}</span>}
-      {cross && (
-        <span className="px-1 rounded" style={{ background: 'rgba(255,255,255,0.1)', fontSize: '0.65rem' }}>
-          {projectId}
-        </span>
-      )}
+      <button
+        type="button"
+        onClick={() => onOpen(projectId, t.id)}
+        title={t.title || t.id}
+        className="inline-flex items-center gap-1 min-w-0 text-left"
+      >
+        {(cross || mark) && <span aria-hidden>{cross ? '↗' : mark}</span>}
+        <span className="shrink-0">{t.id}</span>{' '}
+        {t.title && <span className="opacity-75 truncate">{short(t.title)}</span>}
+        {cross && (
+          <span className="px-1 rounded" style={{ background: 'rgba(255,255,255,0.1)', fontSize: '0.65rem' }}>
+            {projectId}
+          </span>
+        )}
+      </button>
       {onRemove && (
         <button
           type="button"
           aria-label={`Remove blocker ${t.id}`}
-          onClick={e => {
-            e.stopPropagation()
-            onRemove()
-          }}
+          onClick={onRemove}
           className="ml-1 opacity-50 hover:opacity-100"
         >
           ×
@@ -91,7 +95,7 @@ export default function TicketDeps({
                 key={b.id}
                 t={b}
                 own={task.project_id}
-                colours={{ background: '#7f1d1d', color: 'var(--ka-red)' }}
+                colours={{ background: 'var(--ka-red-bg)', color: 'var(--ka-red)' }}
                 onOpen={onOpen}
                 onRemove={() => onRemoveBlocker(b.id)}
               />
@@ -109,7 +113,7 @@ export default function TicketDeps({
                 t={b}
                 own={task.project_id}
                 mark="►"
-                colours={{ background: '#064e3b', color: '#6ee7b7' }}
+                colours={{ background: 'var(--ka-teal-bg)', color: 'var(--ka-teal)' }}
                 onOpen={onOpen}
               />
             ))}

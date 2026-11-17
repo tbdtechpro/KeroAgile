@@ -180,20 +180,20 @@ Three panels, as in the TUI. The sidebar lists projects (filter with the box at 
 |-----|------|
 | `j` / `k`, arrows | next / previous ticket |
 | `Tab` / `Shift+Tab` | next / previous panel (from a panel itself; elsewhere Tab moves between controls as usual) |
-| `Enter` / `Esc` | into the detail / back out |
+| `Enter` / `Esc` | into the focused panel's controls (on the board the first is the filter box) / back out to the panel |
 | `n` / `e` / `a` | new ticket / edit / add a note |
 | `m` / `M` | move to the next / previous status |
 | `d` | delete (asks first) |
 | `s` / `S` | put in / take out of a sprint |
 | `c` | copy the ticket ID (where the browser has no clipboard, the ID is selected for Ctrl+C) |
-| `/` | filter |
+| `/` | filter (`Enter` keeps the filter and returns to the board) |
 | `z` | fold or show Done |
 | `r` | refresh |
 | `?` | the key list |
 
-Keys do nothing while you type in a box. Clicking works for everything; there is no drag and drop.
+Keys do nothing while you type in a box. A ticket you are writing a note on stays on show if it moves or is deleted elsewhere meanwhile. If the board itself moves the selection (the ticket changed elsewhere), the status bar says so and ticket keys wait until you move with `j`/`k` or click a row. Clicking works for everything; there is no drag and drop.
 
-Also: edits send only the fields you changed, so a ticket someone else changed meanwhile is not overwritten; toast-style messages appear in the status bar at the bottom; a narrow window stacks the panels.
+Also: edits send only the fields you changed, so a ticket someone else changed meanwhile is not overwritten; toast-style messages appear in the status bar at the bottom; a window narrower than 1024 px stacks the panels.
 
 ---
 

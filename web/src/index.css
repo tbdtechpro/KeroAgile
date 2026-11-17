@@ -13,6 +13,12 @@
   --ka-text: #f8fafc;
   --ka-inset: #0b1222;
   --ka-panel: #111a2e;
+  --ka-border: #1e293b;
+  --ka-red-bg: #7f1d1d;
+  --ka-blue: #93c5fd;
+  --ka-blue-bg: #1e3a5f;
+  --ka-teal: #6ee7b7;
+  --ka-teal-bg: #064e3b;
 }
 
 /* No hand-written reset here: Tailwind's preflight already resets

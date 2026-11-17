@@ -22,7 +22,8 @@ function previewable(a: Artifact): boolean {
 // contents are unavailable shows nothing here.
 export default function FilePreview({ file }: { file: Artifact }) {
   if (file.where === 'unavailable' || !previewable(file)) return null
-  return <Viewer file={file} />
+  // Keyed by file: another file starts afresh, with its own retry.
+  return <Viewer key={file.id} file={file} />
 }
 
 function Viewer({ file }: { file: Artifact }) {
@@ -75,6 +76,8 @@ function Viewer({ file }: { file: Artifact }) {
   }, [file.id])
 
   const closeViewer = useCallback(() => setZoom(false), [])
+  // A link that worked can still expire later: a good load re-arms the retry.
+  const loaded = () => setRetried(false)
 
   const failed = (what: string) => () => {
     if (!retried) {
@@ -98,7 +101,7 @@ function Viewer({ file }: { file: Artifact }) {
     return (
       <pre
         className="text-xs mt-1 p-2 rounded overflow-auto max-h-64 whitespace-pre-wrap"
-        style={{ background: '#0f172a', color: 'var(--ka-text)' }}
+        style={{ background: 'var(--ka-bg)', color: 'var(--ka-text)' }}
       >
         {text}
       </pre>
@@ -110,15 +113,15 @@ function Viewer({ file }: { file: Artifact }) {
     return (
       <>
         <button type="button" onClick={() => void openViewer()} aria-label={`Open ${file.name} full size`} className="mt-1 block">
-          <img src={url} alt={alt} className="rounded" style={{ height: 96, maxWidth: '100%', objectFit: 'contain' }} onError={failed('The image could not be loaded')} />
+          <img src={url} alt={alt} className="rounded" style={{ height: 96, maxWidth: '100%', objectFit: 'contain' }} onLoad={loaded} onError={failed('The image could not be loaded')} />
         </button>
         {zoom && <ImageViewer src={url} alt={alt} onClose={closeViewer} />}
       </>
     )
   }
   if (type.startsWith('audio/'))
-    return <audio controls preload="metadata" src={url} className="mt-1 w-full" onError={failed('The audio could not be played')} />
-  return <video controls preload="metadata" src={url} className="mt-1 max-w-full rounded" onError={failed('The video could not be played')} />
+    return <audio controls preload="metadata" src={url} className="mt-1 w-full" onLoadedData={loaded} onError={failed('The audio could not be played')} />
+  return <video controls preload="metadata" src={url} className="mt-1 max-w-full rounded" onLoadedData={loaded} onError={failed('The video could not be played')} />
 }
 
 // A full-size image over the page. aria-modal makes the page's keys stand

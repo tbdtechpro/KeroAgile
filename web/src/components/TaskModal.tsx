@@ -43,12 +43,15 @@ export default function TaskModal({
   task,
   onClose,
   onSuccess,
+  onCreated,
 }: {
   projectId: string
   initialStatus?: Status
   task?: Task
   onClose: () => void
   onSuccess?: (message: string) => void
+  /** The ticket just created (the page selects it). */
+  onCreated?: (task: Task) => void
 }) {
   const isEdit = !!task
   const qc = useQueryClient()
@@ -214,8 +217,9 @@ export default function TaskModal({
       sprint_id: current.sprint_id ?? undefined,
     }
     try {
-      await createTask.mutateAsync(input)
-      onSuccess?.('Task created')
+      const made = await createTask.mutateAsync(input)
+      onSuccess?.(`Created ${made.id}`)
+      onCreated?.(made)
       onClose()
     } catch (err) {
       setError(`Could not create the task: ${message(err)}`)

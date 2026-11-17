@@ -35,6 +35,30 @@ describe('FilePreview', () => {
     expect(mocked.artifactURL).toHaveBeenCalledTimes(2)
   })
 
+  test('a link that expires again after a good load is refreshed again', async () => {
+    render(<FilePreview file={file({ id: 6, name: 'v.mp4', media_type: 'video/mp4', kind: 'video' })} />)
+    await waitFor(() => expect(document.querySelector('video')).not.toBeNull())
+    const video = () => document.querySelector('video')!
+    fireEvent.error(video())
+    await waitFor(() => expect(video().getAttribute('src')).toBe('/u2?exp=1&sig=x'))
+    fireEvent.loadedData(video())
+    // Ten minutes later the second link has expired too.
+    fireEvent.error(video())
+    await waitFor(() => expect(video().getAttribute('src')).toBe('/u3?exp=1&sig=x'))
+    expect(screen.queryByText(/could not be played/)).not.toBeInTheDocument()
+  })
+
+  test('another file starts with its own retry', async () => {
+    const { rerender } = render(<FilePreview file={file({ id: 6, name: 'v.mp4', media_type: 'video/mp4', kind: 'video' })} />)
+    await waitFor(() => expect(document.querySelector('video')).not.toBeNull())
+    fireEvent.error(document.querySelector('video')!)
+    await waitFor(() => expect(document.querySelector('video')!.getAttribute('src')).toBe('/u2?exp=1&sig=x'))
+    rerender(<FilePreview file={file({ id: 7, name: 'w.mp4', media_type: 'video/mp4', kind: 'video' })} />)
+    await waitFor(() => expect(document.querySelector('video')!.getAttribute('src')).toBe('/u3?exp=1&sig=x'))
+    fireEvent.error(document.querySelector('video')!)
+    await waitFor(() => expect(document.querySelector('video')!.getAttribute('src')).toBe('/u4?exp=1&sig=x'))
+  })
+
   test('opening the viewer after the link has aged fetches a fresh one', async () => {
     const now = vi.spyOn(Date, 'now')
     now.mockReturnValue(1_000_000)

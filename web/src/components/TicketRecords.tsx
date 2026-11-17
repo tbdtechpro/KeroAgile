@@ -130,7 +130,7 @@ function NoteBox({
         aria-label="Add a note"
         rows={2}
         className="w-full text-sm rounded px-2 py-1 border"
-        style={{ background: '#0f172a', borderColor: '#1e293b', color: 'var(--ka-text)' }}
+        style={{ background: 'var(--ka-bg)', borderColor: 'var(--ka-border)', color: 'var(--ka-text)' }}
       />
       <button
         type="submit"

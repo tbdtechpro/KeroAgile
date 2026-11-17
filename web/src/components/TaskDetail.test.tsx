@@ -28,7 +28,7 @@ const t = (id: string, extra: Partial<Task> = {}): Task => ({
   ...extra,
 })
 
-const props = { onClose: vi.fn(), onEdit: vi.fn(), onToast: vi.fn(), onOpenTicket: vi.fn() }
+const props = { onEdit: vi.fn(), onToast: vi.fn(), onOpenTicket: vi.fn() }
 
 function setup(task: Task) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
@@ -136,6 +136,32 @@ describe('TaskDetail', () => {
     expect(screen.queryByRole('button', { name: /Confirm delete/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Delete task' })).toBeInTheDocument()
     expect(mocked.deleteTask).not.toHaveBeenCalled()
+  })
+  test('there is no close button: the panel always shows a ticket', async () => {
+    setup(t('DM-001'))
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+  })
+
+  test('a blocker chip is a button the keyboard reaches; its x says what happened', async () => {
+    const full = t('DM-002', {
+      blockers: ['DM-003'],
+      blocker_details: [{ id: 'DM-003', title: 'Sketch the menu', project_id: 'DM', status: 'todo' }],
+    })
+    mocked.getTask.mockResolvedValue(full)
+    mocked.removeBlocker.mockResolvedValueOnce({ status: 'ok' })
+    setup(t('DM-002'))
+    const chip = await screen.findByRole('button', { name: /^DM-003 Sketch the menu/ })
+    chip.focus()
+    expect(document.activeElement).toBe(chip)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove blocker DM-003' }))
+    await waitFor(() => expect(props.onToast).toHaveBeenCalledWith('DM-002 is no longer blocked by DM-003', 'success'))
+    expect(props.onOpenTicket).not.toHaveBeenCalled()
+
+    mocked.removeBlocker.mockRejectedValueOnce(new Error('not allowed on a synced project'))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove blocker DM-003' }))
+    await waitFor(() =>
+      expect(props.onToast).toHaveBeenCalledWith('Could not remove the blocker DM-003: not allowed on a synced project', 'error'),
+    )
   })
 })
 

@@ -8,6 +8,10 @@
 #
 # Environment: DEMO_PORT (default 17432). The binary defaults to ./KeroAgile.
 # Login: user "demo", password "demo-password".
+#
+# stop removes only a directory this script made (keroagile-demo.*, holding
+# serve.pid). start fails, leaving nothing behind, if the port already
+# answers or the server does not come up.
 set -euo pipefail
 
 PORT="${DEMO_PORT:-17432}"
@@ -15,11 +19,20 @@ PASSWORD="demo-password"
 
 stop() {
   local dir="${1:?usage: demo-board.sh stop <dir>}"
-  if [ -f "$dir/serve.pid" ]; then
-    kill "$(cat "$dir/serve.pid")" 2>/dev/null || true
+  case "$(basename -- "$dir")" in
+    keroagile-demo.*) ;;
+    *) echo "refusing to remove $dir: not a demo board directory (keroagile-demo.*)" >&2; exit 1 ;;
+  esac
+  if [ ! -d "$dir" ] || [ ! -f "$dir/serve.pid" ]; then
+    echo "refusing to remove $dir: no serve.pid there" >&2
+    exit 1
   fi
-  rm -rf "$dir"
+  kill "$(cat "$dir/serve.pid")" 2>/dev/null || true
+  rm -rf -- "$dir"
 }
+
+# Anything answering HTTP on the port (any status) means it is taken.
+answers() { [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/" 2>/dev/null || true)" != "000" ]; }
 
 if [ "${1:-}" = "stop" ]; then
   stop "${2:-}"
@@ -28,8 +41,19 @@ fi
 
 BIN="$(realpath "${2:-./KeroAgile}")"
 [ -x "$BIN" ] || { echo "no KeroAgile binary at $BIN (run make build-web && go build first)" >&2; exit 1; }
+if answers; then
+  echo "something already answers on port $PORT; choose another with DEMO_PORT" >&2
+  exit 1
+fi
 
 DIR="$(mktemp -d -t keroagile-demo.XXXXXX)"
+# Until the board is up, a failure stops the server (if started) and removes
+# the directory.
+cleanup() {
+  if [ -f "$DIR/serve.pid" ]; then kill "$(cat "$DIR/serve.pid")" 2>/dev/null || true; fi
+  rm -rf -- "$DIR"
+}
+trap cleanup EXIT
 export XDG_CONFIG_HOME="$DIR"
 export KEROAGILE_DATA_DIR="$DIR/keroagile"
 mkdir -p "$KEROAGILE_DATA_DIR" "$DIR/keroagile"
@@ -129,10 +153,17 @@ ka artifacts sweep --dir "$DIR/scratch" --project DM
 
 setsid "$BIN" serve --addr "127.0.0.1:$PORT" >"$DIR/serve.log" 2>&1 &
 echo $! > "$DIR/serve.pid"
+ready=0
 for _ in $(seq 1 50); do
-  curl -fs "http://127.0.0.1:$PORT/" >/dev/null 2>&1 && break
+  if curl -fs "http://127.0.0.1:$PORT/" >/dev/null 2>&1; then ready=1; break; fi
   sleep 0.2
 done
+if [ "$ready" != 1 ]; then
+  echo "the demo server did not answer on port $PORT within 10 seconds; its log:" >&2
+  tail -n 20 "$DIR/serve.log" >&2 || true
+  exit 1
+fi
+trap - EXIT
 
 echo "Demo board: http://127.0.0.1:$PORT   user: demo   password: $PASSWORD"
 echo "Directory:  $DIR"

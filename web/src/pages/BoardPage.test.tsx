@@ -28,6 +28,8 @@ vi.mock('../api/client', () => ({
     moveTask: vi.fn(),
     deleteTask: vi.fn(),
     updateTask: vi.fn(),
+    createTask: vi.fn(),
+    searchTasks: vi.fn(),
   },
   getCurrentUserId: () => 'demo',
 }))
@@ -638,6 +640,24 @@ describe('BoardPage keys', () => {
     expect(selectedId()).toBe('DM-002')
     press('Escape', title)
     expect(screen.queryByText('New Task')).not.toBeInTheDocument()
+  })
+
+  test('a new ticket is named, selected and revealed even when the sprint filter would hide it', async () => {
+    const made = t('DM-009', 'backlog', 'Plan the launch')
+    mocked.createTask.mockResolvedValue(made)
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    fireEvent.keyDown(screen.getByTestId('project-sidebar'), { key: 'Enter' })
+    fireEvent.click(await screen.findByText('Sprint seven'))
+    await waitFor(() => expect(rowIds()).toEqual(['DM-006']))
+    mocked.listTasks.mockResolvedValue([...tasks, made])
+    press('n')
+    fireEvent.change(screen.getByPlaceholderText('Title *'), { target: { value: 'Plan the launch' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(await within(status()).findByText('Created DM-009')).toBeInTheDocument()
+    await waitFor(() => expect(selectedId()).toBe('DM-009'))
+    expect(window.location.pathname).toBe('/p/DM/DM-009')
+    expect(screen.getByText('All tasks · chosen: Sprint seven')).toBeInTheDocument()
   })
 
   test('e opens the edit form on the selected ticket', async () => {

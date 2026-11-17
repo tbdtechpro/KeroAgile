@@ -7,9 +7,12 @@
 // the page does not scroll sideways, that the three panels sit inside the
 // window, that Done starts collapsed, that j moves the selection, that Tab
 // moves between panels, that c copies the ID, that a thumbnail opens a
-// full-size viewer and Escape closes it, and that selecting a ticket in an
-// expanded Done leaves the page where it was, with all five headings present. Exits 0 when every
-// check holds, 1 otherwise. With --shots it also saves two screenshots per size.
+// full-size viewer and Escape closes it, that Add synced project closes on
+// Escape and gives focus back, that the sidebar keeps BOARD on screen with 31
+// projects, and that selecting a ticket in an expanded Done leaves the page
+// where it was, with all five headings present; at 960x800 that the panels
+// stack with a readable detail. Exits 0 when every check holds, 1 otherwise.
+// With --shots it also saves screenshots.
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
 
@@ -60,9 +63,19 @@ async function openBoard(page, path = '/p/DM') {
 
 const shownId = page => page.getByRole('button', { name: /^Copy [A-Z0-9]+-\d+$/ }).first().getAttribute('aria-label').then(s => s.replace('Copy ', ''))
 
-async function run([w, h]) {
-  console.log(`\n== ${w}x${h}`)
+async function run(size) {
   const browser = await chromium.launch()
+  try {
+    await checks(browser, size)
+  } catch (e) {
+    check(`${size.join('x')} checks ran to the end`, false, String(e.message ?? e).split('\n')[0])
+  } finally {
+    await browser.close()
+  }
+}
+
+async function checks(browser, [w, h]) {
+  console.log(`\n== ${w}x${h}`)
   const context = await browser.newContext({ viewport: { width: w, height: h }, permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await context.newPage()
   const errors = []
@@ -71,7 +84,6 @@ async function run([w, h]) {
     await login(page)
   } catch (e) {
     check('sign in', false, String(e.message).split('\n')[0])
-    await browser.close()
     return
   }
   // A board that does not list its rows is a failure, but the layout checks still run.
@@ -204,15 +216,16 @@ async function run([w, h]) {
     await dialog.waitFor({ state: 'detached', timeout: 3000 })
     return { ok: big, detail: 'full-size image did not load' }
   })
-  if (shotsDir) {
-    await step('Add synced project dialog opens', async () => {
-      await page.getByText('+ Add synced project').click({ timeout: 3000 })
-      await page.getByRole('dialog', { name: 'Add synced project' }).waitFor({ timeout: 3000 })
-      await shoot(page, w, h, 'add-synced-project')
-      await page.keyboard.press('Escape')
-      return true
-    })
-  }
+  await step('Add synced project opens, Escape closes it, and the sidebar has focus again', async () => {
+    await page.getByText('+ Add synced project').click({ timeout: 3000 })
+    const dialog = page.getByRole('dialog', { name: 'Add synced project' })
+    await dialog.waitFor({ timeout: 3000 })
+    if (shotsDir) await shoot(page, w, h, 'add-synced-project')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached', timeout: 3000 })
+    const p = await page.evaluate(() => document.activeElement?.getAttribute('data-panel'))
+    return { ok: p === 'sidebar', detail: `focus is in ${p}` }
+  })
 
   // With Done expanded and a Done ticket selected, no section heading leaves the screen.
   await openBoard(page).catch(() => {})
@@ -241,7 +254,6 @@ async function run([w, h]) {
   })
 
   check('no page errors', errors.length === 0, errors.join('; '))
-  await browser.close()
 }
 
 // Below 1024 px the panels stack, so the detail keeps a readable width.

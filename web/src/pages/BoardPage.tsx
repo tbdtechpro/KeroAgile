@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useProjects, useTasks, useSprints } from '../api/queries'
+import { keys, useProjects, useTasks, useSprints } from '../api/queries'
 import type { SprintSummary, Status, Task } from '../api/types'
 import { useToast } from '../hooks/useToast'
 import { useRoute } from '../hooks/useRoute'
@@ -127,10 +127,12 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
   // Each time the URL names a new ticket (a link, a reload, back/forward, a
   // blocker click) reveal it, once its board has loaded. Done while rendering,
   // so the hidden ticket never flashes past; a filter typed later is not undone.
-  const revealKey = route.ticketId && tasksQ.data ? `${projectId}/${route.ticketId}` : null
+  // (A ticket not on the board yet, such as one just created, is revealed
+  // when it arrives.)
+  const revealKey = route.ticketId && tasks.some(t => t.id === route.ticketId) ? `${projectId}/${route.ticketId}` : null
   if (revealKey !== revealedKey) {
     setRevealedKey(revealKey)
-    if (route.ticketId && tasksQ.data) unhide(route.ticketId)
+    if (route.ticketId && revealKey) unhide(route.ticketId)
   }
 
   const sections = useMemo(
@@ -333,7 +335,6 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
                 task={selected}
                 away={away}
                 onDraft={onDraft}
-                onClose={() => navigate({ projectId, ticketId: null }, { replace: true })}
                 onEdit={t => setModal({ open: true, task: t })}
                 onToast={pushToast}
                 onOpenTicket={(pid, id) => revealTicket(id, pid)}
@@ -361,6 +362,14 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
           task={modal.task}
           onClose={closeModal}
           onSuccess={msg => pushToast(msg, 'success')}
+          onCreated={t => {
+            // On the board at once (the refetch confirms it), then selected
+            // and revealed past any filter that would hide it.
+            qc.setQueryData<Task[]>(keys.tasks({ project_id: t.project_id }), old =>
+              old && !old.some(x => x.id === t.id) ? [...old, t] : old,
+            )
+            revealTicket(t.id, t.project_id)
+          }}
         />
       )}
       {boardKeys.help && <KeyHelp onClose={boardKeys.closeHelp} />}

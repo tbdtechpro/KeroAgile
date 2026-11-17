@@ -61,7 +61,7 @@ export default function UnfiledFiles({
         <div
           data-testid="unfiled-popover"
           className="z-40 overflow-y-auto rounded border p-3 shadow-lg text-xs"
-          style={{ ...place, background: 'var(--ka-bg)', borderColor: '#1e293b' }}
+          style={{ ...place, background: 'var(--ka-bg)', borderColor: 'var(--ka-border)' }}
         >
           <p className="text-xs mb-2" style={{ color: 'var(--ka-muted)' }}>
             Kept by the sweep, on no ticket. File them with <code>file_artifact</code> or{' '}

@@ -28,13 +28,13 @@ export default function Markdown({ text }: { text: string }) {
               <table className="text-xs border-collapse">{children}</table>
             </div>
           ),
-          th: ({ children }) => <th className="border px-2 py-1 text-left" style={{ borderColor: '#1e293b' }}>{children}</th>,
-          td: ({ children }) => <td className="border px-2 py-1" style={{ borderColor: '#1e293b' }}>{children}</td>,
+          th: ({ children }) => <th className="border px-2 py-1 text-left" style={{ borderColor: 'var(--ka-border)' }}>{children}</th>,
+          td: ({ children }) => <td className="border px-2 py-1" style={{ borderColor: 'var(--ka-border)' }}>{children}</td>,
           p: ({ children }) => <p className="my-1">{children}</p>,
           ul: ({ children }) => <ul className="list-disc pl-5 my-1">{children}</ul>,
           ol: ({ children }) => <ol className="list-decimal pl-5 my-1">{children}</ol>,
-          code: ({ children }) => <code className="px-1 rounded" style={{ background: '#0f172a' }}>{children}</code>,
-          pre: ({ children }) => <pre className="p-2 rounded overflow-auto my-1 text-xs" style={{ background: '#0f172a' }}>{children}</pre>,
+          code: ({ children }) => <code className="px-1 rounded" style={{ background: 'var(--ka-bg)' }}>{children}</code>,
+          pre: ({ children }) => <pre className="p-2 rounded overflow-auto my-1 text-xs" style={{ background: 'var(--ka-bg)' }}>{children}</pre>,
         }}
       >
         {text}

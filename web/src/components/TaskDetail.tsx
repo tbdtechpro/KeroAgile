@@ -26,7 +26,7 @@ const STATUS_COLORS: Record<string, string> = {
 }
 
 const muted = { color: 'var(--ka-muted)' }
-const border = { borderColor: '#1e293b' }
+const border = { borderColor: 'var(--ka-border)' }
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -43,7 +43,6 @@ export default function TaskDetail({
   task: listed,
   away,
   onDraft,
-  onClose,
   onEdit,
   onToast,
   onOpenTicket,
@@ -53,7 +52,6 @@ export default function TaskDetail({
   away?: string | null
   /** The note box holds unsent text (true) or not. */
   onDraft?: (taskId: string, has: boolean) => void
-  onClose: () => void
   /** Open the edit form on the ticket as shown (the full copy once loaded). */
   onEdit: (task: Task) => void
   onToast: (msg: string, type: ToastType) => void
@@ -74,8 +72,18 @@ export default function TaskDetail({
     task.sprint_id != null ? sprints.find(s => s.sprint.id === task.sprint_id)?.sprint.name ?? `sprint ${task.sprint_id}` : null
 
   function openTicket(projectId: string, id: string) {
-    if (onOpenTicket) onOpenTicket(projectId, id)
-    else onClose()
+    onOpenTicket?.(projectId, id)
+  }
+
+  function unblock(blockerId: string) {
+    const id = task.id
+    removeBlocker.mutate(
+      { taskId: id, blockerId },
+      {
+        onSuccess: () => onToast(`${id} is no longer blocked by ${blockerId}`, 'success'),
+        onError: e => onToast(`Could not remove the blocker ${blockerId}: ${message(e)}`, 'error'),
+      },
+    )
   }
 
   // The same copy as the c key: the clipboard, or the ID selected for Ctrl+C.
@@ -162,15 +170,6 @@ export default function TaskDetail({
           >
             Edit
           </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="text-xs opacity-50 hover:opacity-100 transition-opacity"
-            style={{ color: 'var(--ka-text)' }}
-          >
-            ✕
-          </button>
         </div>
       </div>
 
@@ -193,7 +192,7 @@ export default function TaskDetail({
         {task.labels && task.labels.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {task.labels.map(l => (
-              <span key={l} className="text-xs px-2 py-0.5 rounded" style={{ background: '#1e1b4b', color: 'var(--ka-accent-lt)' }}>
+              <span key={l} className="text-xs px-2 py-0.5 rounded" style={{ background: 'var(--ka-surface)', color: 'var(--ka-accent-lt)' }}>
                 {l}
               </span>
             ))}
@@ -210,12 +209,7 @@ export default function TaskDetail({
         <TicketDeps
           task={task}
           onOpen={openTicket}
-          onRemoveBlocker={blockerId =>
-            removeBlocker.mutate(
-              { taskId: task.id, blockerId },
-              { onError: e => onToast(`Could not remove the blocker: ${message(e)}`, 'error') },
-            )
-          }
+          onRemoveBlocker={unblock}
         />
 
         <TicketRecords task={task} onToast={onToast} onDraft={onDraft} />
@@ -230,7 +224,7 @@ export default function TaskDetail({
           onClick={handleDelete}
           disabled={deleteTask.isPending}
           className="w-full text-xs py-1.5 rounded border transition-colors"
-          style={{ borderColor: armed ? 'var(--ka-red)' : '#1e293b', color: armed ? 'var(--ka-red)' : 'var(--ka-muted)' }}
+          style={{ borderColor: armed ? 'var(--ka-red)' : 'var(--ka-border)', color: armed ? 'var(--ka-red)' : 'var(--ka-muted)' }}
         >
           {deleteTask.isPending ? 'Deleting…' : armed ? `Confirm delete ${task.id}` : 'Delete task'}
         </button>

@@ -114,6 +114,17 @@ All domain structs have `json:"snake_case"` tags. Field names in JSON output:
 - Records over HTTP (`internal/api/records.go`): `POST /api/tasks/{id}/notes`, `GET /api/projects/{id}/artifacts[?unfiled=1]`, `POST /api/artifacts/{id}/url` (a logged-in user gets a link good for 10 minutes: HMAC-SHA256 with the API secret over the file ID and expiry), and `GET /api/artifacts/{id}/content?exp=&sig=[&download=1]`, which takes no bearer token so `<a>`, `<img>` and `<video>` can load it, fetches from the remote if needed, supports ranges (`http.ServeContent`), and sends `nosniff` and a sandboxing CSP. `Server.SetFiles(keeper)` gives the API the keeper; `serve` does this
 - `statusFor(err)` maps service errors: `ErrInvalid` 400, `ErrNotFound` 404, `ErrConflict` 409
 
+## Web UI
+
+The React app in `web/` (Vite, TypeScript, TanStack Query, Tailwind) mirrors the TUI: the same three panels and keys, no top tab bar, no kanban columns, no drag and drop.
+
+- Layout: `ProjectSidebar` (projects, filter, sprints, board summary), `BoardList` (one list grouped by status: Backlog, Todo, In Progress, Review, Done; a row is ID, blocked marker, title, priority, assignee), and `TaskDetail` (rendered description, blockers, notes with an add box, links, files with inline thumbnails, audio, video and log previews), above a `StatusBar` of key hints and messages. Done folds away only when it holds more than 3 tickets (`DONE_COLLAPSE_OVER` in `lib/board.ts`, as `internal/tui/board.go`); `z` toggles. The selected ticket and project are in the URL (`/p/<project>/<ticket>`, `lib/route.ts`). Each panel keeps its content inside its own box (the page itself never scrolls) and the page never scrolls sideways
+- Keys (`lib/keys.ts`, `hooks/useBoardKeys.ts`): j/k and arrows, Enter/Escape (into / out of the detail), Tab/Shift+Tab, n e a, m/M, d, s/S, c, r, /, z, ?. Keys do nothing in a text field or under an open dialog (`aria-modal`). Tab and Enter are taken over only when a panel container (`data-panel`) itself has focus; from any control inside a panel Tab moves as the browser does. `c` copies the ID, or over plain http, where `navigator.clipboard` is absent, selects it in a read-only field (`lib/copy.ts`)
+- Data layer: `web/src/api/` (`client.ts`, `queries.ts`, `patch.ts`, `types.ts`). Edits go through `buildPatch`, which sends only the fields that changed (`PATCH /api/tasks/{id}` with `expected_updated_at`), so a ticket changed elsewhere is not overwritten; a 409 conflict is shown, not lost. File links are short-lived signed URLs, refreshed before use. Ticket links in markdown are checked by `lib/safeHref.ts`; markdown never emits raw HTML
+- Tests: `make test-web` or `cd web && npm test` (Vitest + Testing Library; `make test` runs only the Go tests). `npx tsc -b` and `npx eslint .` must be clean. Contract fixtures: `web/src/api/fixtures/*.json` are written by the Go API (`internal/api/contract_test.go`) and read by `web/src/api/contract.test.ts`, so the two sides cannot drift; after changing a response shape run `UPDATE_FIXTURES=1 go test ./internal/api -run TestContractFixtures` and commit the files
+- Build: `make build-web` (builds `web/dist` and copies it to `internal/web/dist`) **before** `go build`, since the binary embeds that directory with `go:embed`; `internal/web/dist` is not committed
+- Layout check: `web/scripts/demo-board.sh start <binary>` builds an isolated board (project `DM`, 30 more projects, about 60 tickets, a blocker chain, notes, links, an image, audio and a log) in a temp directory and serves it on `127.0.0.1:17432` (`DEMO_PORT` changes it; user `demo`, password `demo-password`); `node web/scripts/layout-check.mjs http://127.0.0.1:17432 [--shots dir]` drives it with Playwright (`playwright` is a devDependency of `web/`; `npx playwright install chromium-headless-shell` once) at 1280x800 and 1920x1009. `demo-board.sh stop <dir>` stops it and removes the directory. Both scripts hold only generic data; never point them at a real board
+
 ## MCP tools
 
 - `internal/mcp/tools.go` defines the tools; `CallTool` dispatches them over `domain.Service`
@@ -167,7 +178,7 @@ All planned future work is documented in `docs/roadmap.md`. Key upcoming phases:
 - **v0.1.x** — fix module path, TUI async I/O, drag ghost, form validation, rune-aware truncation
 - **v0.2.0** — MCP server (`KeroAgile mcp` subcommand), Claude Code skills, CI, goreleaser
 - **v0.3.0** — API server (port 7432, JWT auth, small-team multi-user), Docker, remote client mode
-- **v1.0.0** — React web UI (Vite + TypeScript + TanStack Query + dnd kit + Tailwind), embedded via `go:embed`
+- **v1.0.0** — React web UI (Vite + TypeScript + TanStack Query + Tailwind), embedded via `go:embed`
 
 ## Config file
 

@@ -9,4 +9,5 @@ web/node_modules/
 web/dist/
 internal/web/dist/
 scripts/
+!web/scripts/
 /casper-garage/

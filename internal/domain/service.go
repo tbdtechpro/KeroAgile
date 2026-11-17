@@ -265,15 +265,30 @@ func (s *Service) ListTasks(projectID string, f TaskFilters) ([]*Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, t := range tasks {
-		blockers, blocking, err := s.store.GetTaskDeps(t.ID)
-		if err != nil {
-			return nil, err
-		}
-		t.Blockers = blockers
-		t.Blocking = blocking
+	if err := s.fillDeps(tasks); err != nil {
+		return nil, err
 	}
 	return tasks, nil
+}
+
+// fillDeps sets Blockers and Blocking on each ticket from one batched lookup.
+func (s *Service) fillDeps(tasks []*Task) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+	blockers, blocking, err := s.store.GetDepsForTasks(ids)
+	if err != nil {
+		return err
+	}
+	for _, t := range tasks {
+		t.Blockers = blockers[t.ID]
+		t.Blocking = blocking[t.ID]
+	}
+	return nil
 }
 
 // GetTask returns a ticket in full: its blockers, what it blocks, and its
@@ -464,13 +479,8 @@ func (s *Service) FindTasks(q TaskQuery) ([]*Task, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	for _, t := range tasks {
-		blockers, blocking, err := s.store.GetTaskDeps(t.ID)
-		if err != nil {
-			return nil, 0, err
-		}
-		t.Blockers = blockers
-		t.Blocking = blocking
+	if err := s.fillDeps(tasks); err != nil {
+		return nil, 0, err
 	}
 	return tasks, total, nil
 }

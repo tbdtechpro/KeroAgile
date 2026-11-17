@@ -6,6 +6,7 @@ import type { Status, Task } from '../api/types'
 import { useDeleteTask, useMoveTask, useRemoveBlocker, useSprints, useTask } from '../api/queries'
 import TicketDeps from './TicketDeps'
 import TicketRecords from './TicketRecords'
+import Markdown from './Markdown'
 
 type ToastType = 'success' | 'error' | 'info'
 
@@ -184,7 +185,7 @@ export default function TaskDetail({
         {task.description && (
           <div>
             <p className="text-xs mb-1" style={muted}>Description</p>
-            <p className="text-sm whitespace-pre-wrap break-words" style={{ color: 'var(--ka-text)' }}>{task.description}</p>
+            <Markdown text={task.description} />
           </div>
         )}
 

@@ -6,6 +6,12 @@ function short(title: string): string {
   return title.length > 48 ? title.slice(0, 45) + '…' : title
 }
 
+// A ticket ID is PROJECT-NNN: the project is everything before the last dash.
+function projectOf(id: string): string {
+  const i = id.lastIndexOf('-')
+  return i > 0 ? id.slice(0, i) : ''
+}
+
 function Chip({
   t,
   own,
@@ -21,7 +27,7 @@ function Chip({
   onOpen: (projectId: string, id: string) => void
   onRemove?: () => void
 }) {
-  const projectId = t.project_id || own
+  const projectId = t.project_id || projectOf(t.id) || own
   const cross = projectId !== own
   return (
     <span

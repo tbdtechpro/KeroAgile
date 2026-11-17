@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Task } from '../api/types'
 import { useAddNote } from '../api/queries'
 import FileList from './FileList'
+import Markdown from './Markdown'
 import FilePreview from './FilePreview'
 
 const label = 'text-xs mb-1'
@@ -32,7 +33,7 @@ export default function TicketRecords({
                 {new Date(n.created_at).toLocaleString()}
                 {n.author_id && <span style={{ color: 'var(--ka-accent-lt)' }}> · @{n.author_id}</span>}
               </p>
-              <p className="whitespace-pre-wrap break-words" style={{ color: 'var(--ka-text)' }}>{n.body}</p>
+              <Markdown text={n.body} />
             </li>
           ))}
         </ol>

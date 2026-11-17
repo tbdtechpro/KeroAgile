@@ -138,3 +138,59 @@ describe('TaskDetail', () => {
     expect(mocked.deleteTask).not.toHaveBeenCalled()
   })
 })
+
+describe('TaskDetail reading surface', () => {
+  test('a chip built from the list copy takes its project from the ID prefix', async () => {
+    mocked.getTask.mockImplementation(async id => t(id, { blockers: ['OT-004'] }))
+    setup(t('DM-001', { blockers: ['OT-004'] }))
+    fireEvent.click(await screen.findByText('OT-004'))
+    expect(props.onOpenTicket).toHaveBeenCalledWith('OT', 'OT-004')
+  })
+
+  test('renders the description as markdown', async () => {
+    setup(t('DM-001', { description: '**strong words**' }))
+    expect((await screen.findByText('strong words')).tagName).toBe('STRONG')
+  })
+
+  const file = (extra: object) => ({
+    id: 5, project_id: 'DM', task_id: 'DM-001', kind: 'screenshot', name: 'shot.png', media_type: 'image/png',
+    sha256: 'a'.repeat(64), size: 2048, origin: 'attach', created_at: '2026-01-01T00:00:00Z', where: 'here', ...extra,
+  })
+
+  test('an image loads lazily as a thumbnail; click opens a modal viewer closed by Escape', async () => {
+    mocked.artifactURL.mockResolvedValue({ url: '/api/artifacts/5/content?exp=1&sig=x', expires_at: '' } as never)
+    mocked.getTask.mockImplementation(async id => t(id, { artifacts: [file({})] as never }))
+    setup(t('DM-001'))
+    const thumb = await screen.findByAltText('shot.png')
+    fireEvent.click(thumb)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  test('audio and video get inline players with metadata preload', async () => {
+    mocked.artifactURL.mockResolvedValue({ url: '/u?exp=1&sig=x', expires_at: '' } as never)
+    mocked.getTask.mockImplementation(async id => t(id, {
+      artifacts: [file({ id: 6, name: 'a.mp3', media_type: 'audio/mpeg', kind: 'audio' }), file({ id: 7, name: 'v.mp4', media_type: 'video/mp4', kind: 'video' })] as never,
+    }))
+    const { container } = render(<div />)
+    container.remove()
+    setup(t('DM-001'))
+    await waitFor(() => expect(document.querySelector('audio')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('video')).not.toBeNull())
+    expect(document.querySelector('audio')!.getAttribute('preload')).toBe('metadata')
+    expect(document.querySelector('video')!.getAttribute('preload')).toBe('metadata')
+  })
+
+  test('an unavailable file shows name, size and "not available", with no player or request', async () => {
+    mocked.getTask.mockImplementation(async id => t(id, {
+      artifacts: [file({ id: 8, name: 'gone.mp4', media_type: 'video/mp4', where: 'unavailable' })] as never,
+    }))
+    setup(t('DM-001'))
+    expect(await screen.findByText('gone.mp4')).toBeInTheDocument()
+    expect(screen.getByText(/not available/i)).toBeInTheDocument()
+    expect(document.querySelector('video')).toBeNull()
+    expect(mocked.artifactURL).not.toHaveBeenCalled()
+  })
+})

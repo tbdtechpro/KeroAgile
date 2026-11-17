@@ -463,6 +463,23 @@ describe('BoardPage keys', () => {
     expect(box).toHaveValue('')
   })
 
+  test('Enter in the filter box keeps the filter and goes back to the board, where j walks the filtered rows', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    const box = screen.getByLabelText('Filter tickets')
+    press('/')
+    fireEvent.change(box, { target: { value: 'menu' } })
+    const ev = press('Enter', box)
+    expect(ev).toBe(false)
+    expect(document.activeElement).toBe(board())
+    expect(box).toHaveValue('menu')
+    expect(selectedId()).toBe('DM-003')
+    press('j')
+    expect(selectedId()).toBe('DM-004')
+    press('j')
+    expect(selectedId()).toBe('DM-004')
+  })
+
   test('c without a clipboard (plain http) selects the ID and says how to copy it', async () => {
     setup('/p/DM/DM-002')
     await waitFor(() => expect(selectedId()).toBe('DM-002'))

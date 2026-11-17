@@ -173,6 +173,14 @@ export default function BoardList({
           id="board-filter"
           value={filter}
           onChange={e => onFilter(e.target.value)}
+          onKeyDown={e => {
+            // As in the terminal UI, Enter accepts the filter: the text stays
+            // and the keys go back to the board.
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              boxRef.current?.focus({ preventScroll: true })
+            }
+          }}
           placeholder="/ filter"
           aria-label="Filter tickets"
           className="flex-1 min-w-0 px-2 py-1 rounded border outline-none"

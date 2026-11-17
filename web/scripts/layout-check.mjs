@@ -87,6 +87,10 @@ async function run([w, h]) {
       return { ok: inside(box, w, h), detail: JSON.stringify(box) }
     })
   }
+  await step('detail panel is at least 400 px wide', async () => {
+    const box = await page.locator('[data-testid="detail-panel"]').boundingBox({ timeout: 3000 })
+    return { ok: !!box && box.width >= 400, detail: `width ${box?.width}` }
+  })
   await step('page does not scroll down', async () => {
     const m = await page.evaluate(() => [document.documentElement.scrollHeight, innerHeight])
     return { ok: m[0] <= m[1], detail: `scrollHeight ${m[0]} > innerHeight ${m[1]}` }
@@ -240,11 +244,37 @@ async function run([w, h]) {
   await browser.close()
 }
 
+// Below 1024 px the panels stack, so the detail keeps a readable width.
+async function stacked([w, h]) {
+  console.log(`\n== ${w}x${h} (stacked)`)
+  const browser = await chromium.launch()
+  try {
+    const page = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage()
+    await login(page)
+    await openBoard(page)
+    await step('page does not scroll sideways', async () => {
+      const m = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
+      return { ok: m[0] <= m[1], detail: `scrollWidth ${m[0]} > innerWidth ${m[1]}` }
+    })
+    await step('the detail panel sits under the board, at least 400 px wide', async () => {
+      const board = await page.locator('[data-testid="board-list"]').boundingBox({ timeout: 3000 })
+      const detail = await page.locator('[data-testid="detail-panel"]').boundingBox({ timeout: 3000 })
+      const ok = !!board && !!detail && detail.width >= 400 && detail.y >= board.y + board.height - 0.5
+      return { ok, detail: `board ${JSON.stringify(board)} detail ${JSON.stringify(detail)}` }
+    })
+  } catch (e) {
+    check(`${w}x${h} board opens`, false, String(e.message).split('\n')[0])
+  } finally {
+    await browser.close()
+  }
+}
+
 async function shoot(page, w, h, name) {
   mkdirSync(shotsDir, { recursive: true })
   await page.screenshot({ path: `${shotsDir}/${name}-${w}x${h}.png` })
 }
 
 for (const size of SIZES) await run(size)
+await stacked([960, 800])
 console.log(failures === 0 ? '\nlayout check: PASS' : `\nlayout check: FAIL (${failures} failing)`)
 process.exit(failures === 0 ? 0 : 1)

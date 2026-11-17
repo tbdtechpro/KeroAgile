@@ -273,8 +273,10 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
     )
   } else {
     body = (
-      <main className="flex flex-col md:flex-row flex-1 min-h-0 gap-2 p-2 overflow-y-auto md:overflow-hidden">
-        <section aria-label="Projects" className="shrink-0 h-64 md:h-auto md:w-[220px]" onFocus={() => setFocus('sidebar')}>
+      // Three columns from 1024 px up; below that the panels stack, so the
+      // detail keeps the full width rather than a sliver beside the board.
+      <main className="flex flex-col lg:flex-row flex-1 min-h-0 gap-2 p-2 overflow-y-auto lg:overflow-hidden">
+        <section aria-label="Projects" className="shrink-0 h-80 lg:h-auto lg:w-[220px]" onFocus={() => setFocus('sidebar')}>
           <ProjectSidebar
             projectId={projectId}
             sprintFilter={scope.sprint}
@@ -285,7 +287,7 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
             boardCounts={boardCounts}
           />
         </section>
-        <section aria-label="Board" className="shrink-0 h-[60vh] md:h-auto md:w-[380px]" onFocus={() => setFocus('board')}>
+        <section aria-label="Board" className="shrink-0 h-[60vh] lg:h-auto lg:w-[320px] xl:w-[380px]" onFocus={() => setFocus('board')}>
           <BoardList
             sections={sections}
             selectedId={selected?.id ?? null}
@@ -315,7 +317,7 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
           data-testid="detail-panel"
           data-panel="detail"
           tabIndex={0}
-          className="shrink-0 min-h-[60vh] md:shrink md:min-h-0 md:flex-1 min-w-0 rounded border overflow-hidden outline-none"
+          className="shrink-0 min-h-[60vh] lg:shrink lg:min-h-0 lg:flex-1 min-w-0 rounded border overflow-hidden outline-none"
           style={{ borderColor: focus === 'detail' ? 'var(--ka-accent)' : tint('var(--ka-muted)', 40) }}
           onFocus={e => {
             setFocus('detail')

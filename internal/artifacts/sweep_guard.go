@@ -2,12 +2,15 @@ package artifacts
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/tbdtechpro/KeroAgile/internal/domain"
 )
@@ -28,8 +31,32 @@ func isMedia(k domain.ArtifactKind) bool {
 	return k == domain.KindImage || k == domain.KindAudio || k == domain.KindVideo
 }
 
-// secretScanLimit is how much of a file is searched for secrets.
-const secretScanLimit = 1 << 20
+// realMedia reports whether path, named as an image, audio or video file,
+// really is one: its first bytes are a known media format, or binary. Text
+// under a media name (a disguised file, an SVG, a terminal recording) gets
+// every check, because it can hold a secret as plainly as any text file.
+func realMedia(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 8<<10)
+	n, _ := io.ReadFull(f, head)
+	head = head[:n]
+	t := http.DetectContentType(head)
+	if strings.HasPrefix(t, "image/") || strings.HasPrefix(t, "audio/") || strings.HasPrefix(t, "video/") {
+		return true
+	}
+	return bytes.IndexByte(head, 0) >= 0 && utf16Order(head) == nil
+}
+
+// The whole file is searched, a chunk at a time; chunks overlap so a secret
+// across a boundary is still seen whole.
+const (
+	scanChunk   = 1 << 20
+	scanOverlap = 4 << 10
+)
 
 // secretAssign finds a setting whose name says it holds a secret, with its
 // value: api_secret = "…", "apiKey": "…", DB_PASSWORD: … and the like.
@@ -51,36 +78,106 @@ func placeholder(v string) bool {
 	return strings.Contains(strings.ToLower(v), "redact")
 }
 
-// contentVerdict reads the start of a file that is not media and says
-// whether the sweep must leave it: "database" for an SQLite file under any
-// name, "secret" for one holding a secret, or "".
+// contentVerdict searches a file that is not media and says whether the
+// sweep must leave it: "database" for an SQLite file under any name, "secret"
+// for one holding a secret, or "". Key formats are looked for everywhere,
+// even in binary files; settings only in text, where random bytes cannot
+// imitate one. UTF-16 text is decoded first.
 func contentVerdict(path string) string {
 	f, err := os.Open(path)
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	head, _ := io.ReadAll(io.LimitReader(f, secretScanLimit))
-	if bytes.HasPrefix(head, sqliteHeader) {
-		return "database"
-	}
-	probe := head
-	if len(probe) > 8<<10 {
-		probe = probe[:8<<10]
-	}
-	if bytes.IndexByte(probe, 0) >= 0 {
-		return "" // binary: not a text file that could hold a setting
-	}
-	if secretFormats.Match(head) {
-		return "secret"
-	}
-	for _, m := range secretAssign.FindAllSubmatch(head, -1) {
-		v := string(m[1])
-		if len(v) >= minSecretLen && !placeholder(v) {
+	buf := make([]byte, scanChunk)
+	var carry []byte
+	var order binary.ByteOrder
+	first := true
+	for {
+		n, err := io.ReadFull(f, buf)
+		if n == 0 {
+			return ""
+		}
+		data := append(append([]byte(nil), carry...), buf[:n]...)
+		if first {
+			if bytes.HasPrefix(data, sqliteHeader) {
+				return "database"
+			}
+			order = utf16Order(data)
+			first = false
+		}
+		text := data
+		if order != nil {
+			text = decodeUTF16(data[:len(data)&^1], order)
+		}
+		if holdsSecret(text) {
 			return "secret"
 		}
+		if err != nil { // io.EOF or io.ErrUnexpectedEOF: that was the last chunk
+			return ""
+		}
+		keep := min(scanOverlap, len(data))
+		carry = data[len(data)-keep:]
 	}
-	return ""
+}
+
+// holdsSecret reports whether text contains a key in a known format or, if
+// it is text, a secret-named setting with a real-looking value.
+func holdsSecret(text []byte) bool {
+	if secretFormats.Match(text) {
+		return true
+	}
+	if bytes.IndexByte(text, 0) >= 0 {
+		return false
+	}
+	for _, m := range secretAssign.FindAllSubmatch(text, -1) {
+		v := string(m[1])
+		if len(v) >= minSecretLen && !placeholder(v) {
+			return true
+		}
+	}
+	return false
+}
+
+// utf16Order says whether data is UTF-16 text, by its byte-order mark or by
+// the zero bytes that pad every ASCII character, and in which byte order.
+func utf16Order(data []byte) binary.ByteOrder {
+	switch {
+	case bytes.HasPrefix(data, []byte{0xff, 0xfe}):
+		return binary.LittleEndian
+	case bytes.HasPrefix(data, []byte{0xfe, 0xff}):
+		return binary.BigEndian
+	}
+	probe := data[:min(len(data), 512)&^1]
+	if len(probe) < 8 {
+		return nil
+	}
+	var zeroEven, zeroOdd int
+	for i, b := range probe {
+		if b == 0 {
+			if i%2 == 0 {
+				zeroEven++
+			} else {
+				zeroOdd++
+			}
+		}
+	}
+	half := len(probe) / 2
+	switch {
+	case zeroOdd*10 >= half*9 && zeroEven*10 <= half:
+		return binary.LittleEndian
+	case zeroEven*10 >= half*9 && zeroOdd*10 <= half:
+		return binary.BigEndian
+	}
+	return nil
+}
+
+func decodeUTF16(data []byte, order binary.ByteOrder) []byte {
+	units := make([]uint16, len(data)/2)
+	for i := range units {
+		units[i] = order.Uint16(data[2*i:])
+	}
+	return []byte(string(utf16.Decode(units)))
 }
 
 // treeMarkers are names whose presence makes a folder look like a checkout.

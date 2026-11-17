@@ -69,7 +69,7 @@ The hook needs Claude Code 2.1.257 or later, and it always exits successfully. I
 - files over `sweep_max_file`;
 - files still being written.
 
-Screenshots, audio and video are never skipped for their names or contents: they are often the evidence you most want kept. Only a `sweep_skip` pattern you set keeps one out. Agents are told the same, and `discard_artifact` refuses to discard an image, audio or video file unless the user asked for it (`user_confirmed`).
+Screenshots, audio and video are never skipped for their names or contents: they are often the evidence you most want kept. A file counts as one by its contents, not its name: text under a media name, such as an SVG or a terminal recording (`.cast`), is checked like any other text file. The whole of each new or changed file is searched, UTF-16 text included, and key formats are looked for even in binary files. Only a `sweep_skip` pattern you set keeps one out. Agents are told the same, and `discard_artifact` refuses to discard an image, audio or video file unless the user asked for it (`user_confirmed`).
 
 A file that keeps changing (a growing log) stays one unfiled file holding its latest contents. File or discard unfiled files:
 

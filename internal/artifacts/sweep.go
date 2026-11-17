@@ -110,8 +110,10 @@ func (k *Keeper) Sweep(ctx context.Context, in SweepInput) (SweepResult, error) 
 			return nil
 		}
 		// Screenshots, recordings and audio are often what the owner most
-		// wants kept, so only an explicit skip pattern keeps one out.
-		media := isMedia(kindFor(name))
+		// wants kept, so only an explicit skip pattern keeps one out. A file
+		// counts as media by its contents, not its name: text under a media
+		// name gets every check.
+		media := isMedia(kindFor(name)) && realMedia(path)
 		if !media && matchAny(name, secretNames) {
 			skip("secret")
 			return nil
@@ -144,18 +146,14 @@ func (k *Keeper) Sweep(ctx context.Context, in SweepInput) (SweepResult, error) 
 			skip("sweep limit")
 			return fs.SkipAll
 		}
-		if !media {
-			if why := contentVerdict(path); why != "" {
-				skip(why)
-				return nil
-			}
-		}
-		did, err := k.sweepFile(path, info, in)
+		did, err := k.sweepFile(path, info, in, media)
 		switch {
 		case errors.Is(err, ErrNoRoom):
 			skip("no room")
 		case err != nil:
 			skip("error")
+		case did == "secret" || did == "database":
+			skip(did)
 		case did == "kept":
 			res.Kept++
 			files++
@@ -171,8 +169,10 @@ func (k *Keeper) Sweep(ctx context.Context, in SweepInput) (SweepResult, error) 
 }
 
 // sweepFile keeps one file, unless it is kept already, unchanged, or was
-// discarded. It reports "kept", "updated" or "".
-func (k *Keeper) sweepFile(path string, info fs.FileInfo, in SweepInput) (string, error) {
+// discarded. It reports "kept", "updated" or "", or why it left the file:
+// "secret" or "database". Only a new or changed file is searched, so a
+// scratch folder is not read through again on every turn.
+func (k *Keeper) sweepFile(path string, info fs.FileInfo, in SweepInput, media bool) (string, error) {
 	discarded, err := k.st.PathDiscarded(path)
 	if err != nil || discarded {
 		return "", err
@@ -184,6 +184,11 @@ func (k *Keeper) sweepFile(path string, info fs.FileInfo, in SweepInput) (string
 	mtime := info.ModTime().UnixNano()
 	if latest != nil && latest.Size == info.Size() && latest.SourceMTime == mtime && latest.Where != domain.WhereUnavailable {
 		return "", nil // unchanged, and its contents are still held somewhere
+	}
+	if !media {
+		if why := contentVerdict(path); why != "" {
+			return why, nil
+		}
 	}
 	got, err := k.ingest(path)
 	if err != nil {

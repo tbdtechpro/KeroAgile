@@ -193,7 +193,7 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
               <TaskDetail
                 task={selected}
                 onClose={() => navigate({ projectId, ticketId: null }, { replace: true })}
-                onEdit={() => setModal({ open: true, task: selected })}
+                onEdit={t => setModal({ open: true, task: t })}
                 onToast={pushToast}
                 onOpenTicket={(pid, id) => revealTicket(id, pid)}
               />

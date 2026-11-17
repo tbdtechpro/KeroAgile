@@ -31,3 +31,31 @@ export function buildTaskPatch(opened: TaskFormValues, current: TaskFormValues, 
   patch.expected_updated_at = openedUpdatedAt
   return patch
 }
+
+export const FORM_FIELDS: (keyof TaskFormValues)[] = [
+  'title', 'description', 'status', 'priority', 'assignee_id', 'points', 'labels', 'sprint_id',
+]
+
+// Whether two values of one form field are the same (labels by content).
+export function sameValue(a: TaskFormValues[keyof TaskFormValues], b: TaskFormValues[keyof TaskFormValues]): boolean {
+  return Array.isArray(a) && Array.isArray(b) ? sameList(a, b) : a === b
+}
+
+// After a conflict: the server's values become the new starting point, with
+// the user's edits laid over them. A field the user changed keeps the user's
+// value; one the user left alone takes the server's. A field both changed
+// (to different values) keeps the user's value and is named in clashes.
+export function rebaseForm(
+  opened: TaskFormValues,
+  current: TaskFormValues,
+  server: TaskFormValues,
+): { values: TaskFormValues; clashes: (keyof TaskFormValues)[] } {
+  const values = { ...server }
+  const clashes: (keyof TaskFormValues)[] = []
+  for (const k of FORM_FIELDS) {
+    if (sameValue(current[k], opened[k])) continue
+    ;(values as Record<keyof TaskFormValues, unknown>)[k] = current[k]
+    if (!sameValue(server[k], opened[k]) && !sameValue(server[k], current[k])) clashes.push(k)
+  }
+  return { values, clashes }
+}

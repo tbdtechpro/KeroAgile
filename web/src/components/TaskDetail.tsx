@@ -1,8 +1,12 @@
+import { useRef, useState } from 'react'
 import { tint } from '../lib/colour'
-import { useState } from 'react'
-import type { Task } from '../api/types'
-import { useDeleteTask, useRemoveBlocker } from '../api/queries'
+import { STATUS_LABEL, STATUS_ORDER } from '../lib/board'
+import type { Status, Task } from '../api/types'
+import { useDeleteTask, useMoveTask, useRemoveBlocker, useSprints, useTask } from '../api/queries'
+import TicketDeps from './TicketDeps'
 import TicketRecords from './TicketRecords'
+
+type ToastType = 'success' | 'error' | 'info'
 
 const PRIORITY_COLORS: Record<string, string> = {
   low: 'var(--ka-muted)',
@@ -19,17 +23,22 @@ const STATUS_COLORS: Record<string, string> = {
   done: 'var(--ka-muted)',
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <p className="text-xs mb-1" style={{ color: 'var(--ka-muted)' }}>{label}</p>
-      {children}
-    </div>
-  )
+const muted = { color: 'var(--ka-muted)' }
+const border = { borderColor: '#1e293b' }
+
+function message(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
 }
 
+const Dot = () => <span aria-hidden style={muted}>·</span>
+
+/**
+ * The selected ticket in full, filling the page's detail panel. Shows the
+ * list's copy at once and the ticket as read in full (notes, links, files,
+ * blocker titles) once it arrives.
+ */
 export default function TaskDetail({
-  task,
+  task: listed,
   onClose,
   onEdit,
   onToast,
@@ -37,57 +46,127 @@ export default function TaskDetail({
 }: {
   task: Task
   onClose: () => void
-  onEdit: () => void
-  onToast: (msg: string, type: 'success' | 'error') => void
+  /** Open the edit form on the ticket as shown (the full copy once loaded). */
+  onEdit: (task: Task) => void
+  onToast: (msg: string, type: ToastType) => void
   /** Show another ticket (a blocker or a ticket this one blocks). */
   onOpenTicket?: (projectId: string, taskId: string) => void
 }) {
+  const { data: full } = useTask(listed.id)
+  const task = full && full.id === listed.id ? full : listed
+  const { data: sprints = [] } = useSprints(task.project_id)
   const deleteTask = useDeleteTask()
+  const moveTask = useMoveTask()
   const removeBlocker = useRemoveBlocker()
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  // The ticket the delete button is armed for: choosing another disarms it.
+  const [armedFor, setArmedFor] = useState<string | null>(null)
+  const armed = armedFor === task.id
+  const idRef = useRef<HTMLSpanElement>(null)
 
-  function handleBlockerClick(blockerProjectId: string, taskId: string) {
-    if (onOpenTicket) onOpenTicket(blockerProjectId, taskId)
+  const sprintName =
+    task.sprint_id != null ? sprints.find(s => s.sprint.id === task.sprint_id)?.sprint.name ?? `sprint ${task.sprint_id}` : null
+
+  function openTicket(projectId: string, id: string) {
+    if (onOpenTicket) onOpenTicket(projectId, id)
     else onClose()
   }
 
+  function copyId() {
+    const id = task.id
+    // Without a secure context there is no clipboard API: select the ID so
+    // the user can copy it.
+    const select = () => {
+      const el = idRef.current
+      const sel = window.getSelection()
+      if (!el || !sel) return
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      sel.removeAllRanges()
+      sel.addRange(range)
+      onToast(`Selected ${id}; press Ctrl+C to copy`, 'info')
+    }
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(id).then(() => onToast(`Copied ${id}`, 'success'), select)
+    } else {
+      select()
+    }
+  }
+
+  function move(status: Status) {
+    const id = task.id
+    moveTask.mutate(
+      { id, status },
+      { onError: e => onToast(`Could not move ${id}: ${message(e)}`, 'error') },
+    )
+  }
+
   async function handleDelete() {
-    if (!confirmDelete) {
-      setConfirmDelete(true)
+    const id = task.id
+    if (!armed) {
+      setArmedFor(id)
       return
     }
     try {
-      await deleteTask.mutateAsync(task.id)
-      onToast(`Deleted ${task.id}`, 'success')
+      await deleteTask.mutateAsync(id)
+      onToast(`Deleted ${id}`, 'success')
       onClose()
-    } catch {
-      onToast('Failed to delete task', 'error')
-      setConfirmDelete(false)
+    } catch (e) {
+      onToast(`Could not delete ${id}: ${message(e)}`, 'error')
+      setArmedFor(null)
     }
   }
 
   return (
-    <div
-      // Fills the page's detail panel (the remaining width).
-      className="flex flex-col h-full w-full overflow-y-auto"
-      style={{ borderColor: '#1e293b', background: 'var(--ka-bg)' }}
-    >
-      {/* Header */}
-      <div
-        className="flex items-center justify-between px-4 py-3 border-b shrink-0"
-        style={{ borderColor: '#1e293b' }}
-      >
-        <span className="text-xs font-bold" style={{ color: 'var(--ka-muted)' }}>{task.id}</span>
-        <div className="flex items-center gap-2">
+    <div className="flex flex-col h-full w-full overflow-y-auto" style={{ background: 'var(--ka-bg)' }}>
+      {/* Top line: what the ticket is and where it stands */}
+      <div className="flex items-start gap-3 px-4 py-3 border-b shrink-0" style={border}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs flex-1 min-w-0">
+          <span ref={idRef} className="font-bold" style={{ color: 'var(--ka-text)' }}>{task.id}</span>
           <button
-            onClick={onEdit}
+            type="button"
+            onClick={copyId}
+            aria-label={`Copy ${task.id}`}
+            title="Copy the ID"
+            className="px-1 rounded border opacity-70 hover:opacity-100"
+            style={{ ...border, color: 'var(--ka-muted)' }}
+          >
+            copy
+          </button>
+          <span className="inline-flex items-center gap-1">
+            <span aria-hidden style={{ color: STATUS_COLORS[task.status] }}>●</span>
+            <select
+              aria-label="Status"
+              value={task.status}
+              onChange={e => move(e.target.value as Status)}
+              className="rounded px-1 py-0.5 border text-xs"
+              style={{ background: tint(STATUS_COLORS[task.status], 13), borderColor: 'transparent', color: STATUS_COLORS[task.status] }}
+            >
+              {STATUS_ORDER.map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+            </select>
+          </span>
+          <Dot />
+          <span style={{ color: PRIORITY_COLORS[task.priority] }}>{task.priority}</span>
+          {task.points != null && (<><Dot /><span style={muted}>{task.points}pt</span></>)}
+          {task.assignee_id && (<><Dot /><span style={{ color: 'var(--ka-accent-lt)' }}>@{task.assignee_id}</span></>)}
+          {sprintName && (<><Dot /><span style={muted}>{sprintName}</span></>)}
+          {task.branch && (<><Dot /><code style={{ color: 'var(--ka-green)' }}>{task.branch}</code></>)}
+          {task.pr_number != null && (
+            <><Dot /><span style={{ color: 'var(--ka-accent-lt)' }}>PR #{task.pr_number} {task.pr_merged ? '(merged)' : '(open)'}</span></>
+          )}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onEdit(task)}
             className="text-xs px-2 py-1 rounded"
             style={{ background: 'var(--ka-accent)', color: 'white' }}
           >
             Edit
           </button>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close"
             className="text-xs opacity-50 hover:opacity-100 transition-opacity"
             style={{ color: 'var(--ka-text)' }}
           >
@@ -102,186 +181,54 @@ export default function TaskDetail({
           {task.blockers && task.blockers.length > 0 && (
             <span className="text-sm mr-1" style={{ color: 'var(--ka-red)' }}>⚠</span>
           )}
-          <h3 className="text-sm font-medium leading-snug inline" style={{ color: 'var(--ka-text)' }}>
+          <h3 className="text-base font-medium leading-snug inline break-words" style={{ color: 'var(--ka-text)' }}>
             {task.title}
           </h3>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <span
-            className="text-xs px-2 py-0.5 rounded"
-            style={{
-              background: tint(STATUS_COLORS[task.status], 13),
-              color: STATUS_COLORS[task.status],
-            }}
-          >
-            {task.status.replace('_', ' ')}
-          </span>
-          <span
-            className="text-xs px-2 py-0.5 rounded"
-            style={{
-              background: tint(PRIORITY_COLORS[task.priority], 13),
-              color: PRIORITY_COLORS[task.priority],
-            }}
-          >
-            {task.priority}
-          </span>
-          {task.points != null && (
-            <span
-              className="text-xs px-2 py-0.5 rounded"
-              style={{ background: '#1e293b', color: 'var(--ka-muted)' }}
-            >
-              {task.points}pt
-            </span>
-          )}
-        </div>
+        {task.labels && task.labels.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {task.labels.map(l => (
+              <span key={l} className="text-xs px-2 py-0.5 rounded" style={{ background: '#1e1b4b', color: 'var(--ka-accent-lt)' }}>
+                {l}
+              </span>
+            ))}
+          </div>
+        )}
 
         {task.description && (
-          <Field label="Description">
-            <p className="text-sm whitespace-pre-wrap" style={{ color: 'var(--ka-text)' }}>
-              {task.description}
-            </p>
-          </Field>
+          <div>
+            <p className="text-xs mb-1" style={muted}>Description</p>
+            <p className="text-sm whitespace-pre-wrap break-words" style={{ color: 'var(--ka-text)' }}>{task.description}</p>
+          </div>
         )}
 
-        <TicketRecords taskId={task.id} onToast={onToast} />
+        <TicketDeps
+          task={task}
+          onOpen={openTicket}
+          onRemoveBlocker={blockerId =>
+            removeBlocker.mutate(
+              { taskId: task.id, blockerId },
+              { onError: e => onToast(`Could not remove the blocker: ${message(e)}`, 'error') },
+            )
+          }
+        />
 
-        {task.assignee_id && (
-          <Field label="Assignee">
-            <p className="text-sm" style={{ color: 'var(--ka-accent-lt)' }}>@{task.assignee_id}</p>
-          </Field>
-        )}
+        <TicketRecords task={task} onToast={onToast} />
 
-        {task.labels && task.labels.length > 0 && (
-          <Field label="Labels">
-            <div className="flex flex-wrap gap-1">
-              {task.labels.map(l => (
-                <span
-                  key={l}
-                  className="text-xs px-2 py-0.5 rounded"
-                  style={{ background: '#1e1b4b', color: 'var(--ka-accent-lt)' }}
-                >
-                  {l}
-                </span>
-              ))}
-            </div>
-          </Field>
-        )}
-
-        {task.blockers && task.blockers.length > 0 && (
-          <Field label="Blocked by">
-            <div className="flex flex-wrap gap-1">
-              {(task.blocker_details && task.blocker_details.length > 0
-                ? task.blocker_details
-                : task.blockers.map(id => ({ id, title: '', project_id: task.project_id, status: task.status }))
-              ).map(b => {
-                const isCross = b.project_id !== task.project_id
-                return (
-                  <span
-                    key={b.id}
-                    className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded cursor-pointer"
-                    style={{
-                      background: isCross ? '#1e3a5f' : '#7f1d1d',
-                      color: isCross ? '#93c5fd' : 'var(--ka-red)',
-                    }}
-                    onClick={() => handleBlockerClick(b.project_id || task.project_id, b.id)}
-                    title={b.title || b.id}
-                  >
-                    {isCross && <span>↗</span>}
-                    <span>{b.id}</span>
-                    {b.title && <span className="opacity-75">{b.title.length > 24 ? b.title.slice(0, 21) + '…' : b.title}</span>}
-                    {isCross && (
-                      <span
-                        className="text-xs px-1 rounded"
-                        style={{ background: 'rgba(255,255,255,0.1)', fontSize: '0.65rem' }}
-                      >
-                        {b.project_id}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={e => {
-                        e.stopPropagation()
-                        removeBlocker.mutate({ taskId: task.id, blockerId: b.id })
-                      }}
-                      className="ml-1 opacity-50 hover:opacity-100"
-                    >
-                      ×
-                    </button>
-                  </span>
-                )
-              })}
-            </div>
-          </Field>
-        )}
-
-        {task.blocking_details && task.blocking_details.length > 0 && (
-          <Field label="Blocking">
-            <div className="flex flex-wrap gap-1">
-              {task.blocking_details.map(b => {
-                const isCross = b.project_id !== task.project_id
-                return (
-                  <span
-                    key={b.id}
-                    className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded cursor-pointer"
-                    style={{
-                      background: isCross ? '#1e3a5f' : '#064e3b',
-                      color: isCross ? '#93c5fd' : '#6ee7b7',
-                    }}
-                    onClick={() => handleBlockerClick(b.project_id || task.project_id, b.id)}
-                    title={b.title || b.id}
-                  >
-                    <span>►</span>
-                    <span>{b.id}</span>
-                    {b.title && <span className="opacity-75">{b.title.length > 24 ? b.title.slice(0, 21) + '…' : b.title}</span>}
-                    {isCross && (
-                      <span
-                        className="text-xs px-1 rounded"
-                        style={{ background: 'rgba(255,255,255,0.1)', fontSize: '0.65rem' }}
-                      >
-                        {b.project_id}
-                      </span>
-                    )}
-                  </span>
-                )
-              })}
-            </div>
-          </Field>
-        )}
-
-        {task.branch && (
-          <Field label="Branch">
-            <code className="text-xs" style={{ color: 'var(--ka-green)' }}>{task.branch}</code>
-          </Field>
-        )}
-
-        {task.pr_number != null && (
-          <Field label="PR">
-            <span className="text-xs" style={{ color: 'var(--ka-accent-lt)' }}>
-              #{task.pr_number} {task.pr_merged ? '(merged)' : '(open)'}
-            </span>
-          </Field>
-        )}
-
-        <Field label="Updated">
-          <p className="text-xs" style={{ color: 'var(--ka-muted)' }}>
-            {new Date(task.updated_at).toLocaleString()}
-          </p>
-        </Field>
+        <p className="text-xs" style={muted}>Updated {new Date(task.updated_at).toLocaleString()}</p>
       </div>
 
       {/* Footer */}
-      <div className="px-4 py-3 border-t shrink-0" style={{ borderColor: '#1e293b' }}>
+      <div className="px-4 py-3 border-t shrink-0" style={border}>
         <button
+          type="button"
           onClick={handleDelete}
           disabled={deleteTask.isPending}
           className="w-full text-xs py-1.5 rounded border transition-colors"
-          style={{
-            borderColor: confirmDelete ? 'var(--ka-red)' : '#1e293b',
-            color: confirmDelete ? 'var(--ka-red)' : 'var(--ka-muted)',
-          }}
+          style={{ borderColor: armed ? 'var(--ka-red)' : '#1e293b', color: armed ? 'var(--ka-red)' : 'var(--ka-muted)' }}
         >
-          {deleteTask.isPending ? 'Deleting…' : confirmDelete ? 'Confirm delete?' : 'Delete task'}
+          {deleteTask.isPending ? 'Deleting…' : armed ? `Confirm delete ${task.id}` : 'Delete task'}
         </button>
       </div>
     </div>

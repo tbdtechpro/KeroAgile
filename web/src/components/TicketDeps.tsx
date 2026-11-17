@@ -1,0 +1,115 @@
+import type { Task, TaskSummary } from '../api/types'
+
+const muted = { color: 'var(--ka-muted)' }
+
+function short(title: string): string {
+  return title.length > 48 ? title.slice(0, 45) + '…' : title
+}
+
+function Chip({
+  t,
+  own,
+  mark,
+  colours,
+  onOpen,
+  onRemove,
+}: {
+  t: TaskSummary
+  own: string
+  mark?: string
+  colours: { background: string; color: string }
+  onOpen: (projectId: string, id: string) => void
+  onRemove?: () => void
+}) {
+  const projectId = t.project_id || own
+  const cross = projectId !== own
+  return (
+    <span
+      className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded cursor-pointer max-w-full"
+      style={cross ? { background: '#1e3a5f', color: '#93c5fd' } : colours}
+      onClick={() => onOpen(projectId, t.id)}
+      title={t.title || t.id}
+    >
+      {(cross || mark) && <span>{cross ? '↗' : mark}</span>}
+      <span className="shrink-0">{t.id}</span>
+      {t.title && <span className="opacity-75 truncate">{short(t.title)}</span>}
+      {cross && (
+        <span className="px-1 rounded" style={{ background: 'rgba(255,255,255,0.1)', fontSize: '0.65rem' }}>
+          {projectId}
+        </span>
+      )}
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={`Remove blocker ${t.id}`}
+          onClick={e => {
+            e.stopPropagation()
+            onRemove()
+          }}
+          className="ml-1 opacity-50 hover:opacity-100"
+        >
+          ×
+        </button>
+      )}
+    </span>
+  )
+}
+
+/**
+ * A ticket's place in the blocker graph: the tickets it waits for and the
+ * ones waiting for it. Clicking one opens it. The full ticket carries titles
+ * (blocker_details / blocking_details); a list copy only has the IDs.
+ */
+export default function TicketDeps({
+  task,
+  onOpen,
+  onRemoveBlocker,
+}: {
+  task: Task
+  onOpen: (projectId: string, id: string) => void
+  onRemoveBlocker: (blockerId: string) => void
+}) {
+  const asSummary = (id: string): TaskSummary => ({ id, title: '', project_id: '', status: 'todo' })
+  const blockers = task.blocker_details?.length ? task.blocker_details : (task.blockers ?? []).map(asSummary)
+  const blocking = task.blocking_details?.length ? task.blocking_details : (task.blocking ?? []).map(asSummary)
+  if (blockers.length === 0 && blocking.length === 0) return null
+
+  return (
+    <div className="flex flex-col gap-3">
+      {blockers.length > 0 && (
+        <div>
+          <p className="text-xs mb-1" style={muted}>Blocked by</p>
+          <div className="flex flex-wrap gap-1">
+            {blockers.map(b => (
+              <Chip
+                key={b.id}
+                t={b}
+                own={task.project_id}
+                colours={{ background: '#7f1d1d', color: 'var(--ka-red)' }}
+                onOpen={onOpen}
+                onRemove={() => onRemoveBlocker(b.id)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+      {blocking.length > 0 && (
+        <div>
+          <p className="text-xs mb-1" style={muted}>Blocking</p>
+          <div className="flex flex-wrap gap-1">
+            {blocking.map(b => (
+              <Chip
+                key={b.id}
+                t={b}
+                own={task.project_id}
+                mark="►"
+                colours={{ background: '#064e3b', color: '#6ee7b7' }}
+                onOpen={onOpen}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

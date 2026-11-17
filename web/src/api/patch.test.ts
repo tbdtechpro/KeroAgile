@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { buildTaskPatch, type TaskFormValues } from './patch'
+import { buildTaskPatch, rebaseForm, type TaskFormValues } from './patch'
 
 const opened: TaskFormValues = {
   title: 'A', description: 'd', status: 'todo', priority: 'medium',
@@ -19,5 +19,31 @@ describe('buildTaskPatch', () => {
   })
   test('changed labels are sent as a list', () => {
     expect(buildTaskPatch(opened, { ...opened, labels: ['x', 'y'] }, 'T0')).toEqual({ labels: ['x', 'y'], expected_updated_at: 'T0' })
+  })
+})
+
+describe('rebaseForm', () => {
+  test('takes the server value for every field the user left alone', () => {
+    const server = { ...opened, description: 'server', points: 5 }
+    expect(rebaseForm(opened, { ...opened, title: 'mine' }, server)).toEqual({
+      values: { ...server, title: 'mine' },
+      clashes: [],
+    })
+  })
+  test('keeps the user value where the server did not change the field', () => {
+    const current = { ...opened, assignee_id: null, labels: ['x', 'y'] }
+    expect(rebaseForm(opened, current, { ...opened })).toEqual({ values: current, clashes: [] })
+  })
+  test('a field both changed keeps the typed value and is named as a clash', () => {
+    const current = { ...opened, title: 'mine', labels: ['mine'], priority: 'high' as const }
+    const server = { ...opened, title: 'theirs', labels: ['theirs'], status: 'done' as const }
+    expect(rebaseForm(opened, current, server)).toEqual({
+      values: { ...server, title: 'mine', labels: ['mine'], priority: 'high' },
+      clashes: ['title', 'labels'],
+    })
+  })
+  test('both changing a field to the same value is not a clash', () => {
+    const current = { ...opened, sprint_id: 9 }
+    expect(rebaseForm(opened, current, { ...opened, sprint_id: 9 }).clashes).toEqual([])
   })
 })

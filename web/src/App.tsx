@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { getToken, clearToken, setUnauthorizedHandler } from './api/client'
+import { shouldRetry } from './api/retry'
 import LoginPage from './pages/LoginPage'
 import BoardPage from './pages/BoardPage'
 import SyncSettingsPage from './pages/SyncSettingsPage'
@@ -8,7 +9,7 @@ import SyncSettingsPage from './pages/SyncSettingsPage'
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: shouldRetry,
       staleTime: 30_000,
     },
   },

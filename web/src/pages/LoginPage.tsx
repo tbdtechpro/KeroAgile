@@ -29,6 +29,7 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
         <p className="text-sm mb-6" style={{ color: 'var(--ka-muted)' }}>Sign in to your board</p>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <input
+            autoFocus
             type="text"
             placeholder="User ID"
             value={userId}

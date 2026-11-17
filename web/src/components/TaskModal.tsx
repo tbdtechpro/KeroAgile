@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Priority, Status, Task, TaskSummary } from '../api/types'
 import type { CreateTaskInput } from '../api/types'
 import { keys, useCreateTask, useUpdateTask, useUsers, useSprints, useAddBlocker, useRemoveBlocker } from '../api/queries'
 import { api } from '../api/client'
-import { ConflictError } from '../api/errors'
+import { ConflictError, UnauthorizedError } from '../api/errors'
+import { onSignedIn } from '../api/session'
 import { buildTaskPatch, FORM_FIELDS, rebaseForm, sameValue, type TaskFormValues } from '../api/patch'
 import { STATUS_LABEL, STATUS_ORDER } from '../lib/board'
 import { FIELD_NAME, formBase, readForm, toFormText, toFormValues, type FormBase, type FormText } from '../lib/taskForm'
@@ -60,14 +61,22 @@ export default function TaskModal({
     task ? formBase(toFormValues(task), task.updated_at) : formBase(blankValues(initialStatus ?? 'backlog'), ''),
   )
   const [text, setText] = useState<FormText>(base.text)
-  const edit = (k: keyof FormText) => (e: { target: { value: string } }) => {
-    const value = e.target.value
-    setText(t => ({ ...t, [k]: value }))
-  }
   const [conflict, setConflict] = useState(false)
   const [clashes, setClashes] = useState<(keyof TaskFormValues)[]>([])
   const [reloading, setReloading] = useState(false)
   const [error, setError] = useState('')
+  // The error says the session ended: signing in again makes it untrue.
+  const [sessionError, setSessionError] = useState(false)
+  // An edit answers the last error.
+  const edit = (k: keyof FormText) => (e: { target: { value: string } }) => {
+    const value = e.target.value
+    setText(t => ({ ...t, [k]: value }))
+    setError('')
+    setSessionError(false)
+  }
+  // Where the last press began: a drag from a box that ends on the backdrop
+  // is not a click on the backdrop.
+  const pressedBackdrop = useRef(false)
   const [blockerQuery, setBlockerQuery] = useState('')
   const [blockerResults, setBlockerResults] = useState<TaskSummary[]>([])
   const [selectedBlockers, setSelectedBlockers] = useState<TaskSummary[]>(
@@ -92,6 +101,13 @@ export default function TaskModal({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  const signedIn = useEffectEvent(() => {
+    if (!sessionError) return
+    setError('')
+    setSessionError(false)
+  })
+  useEffect(() => onSignedIn(() => signedIn()), [])
+
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current)
     // An emptied box is cleared by its change handler.
@@ -109,21 +125,52 @@ export default function TaskModal({
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
   }, [blockerQuery, projectId, task?.id])
 
+  // A blocker is added or removed at once; if the server refuses, the chip
+  // goes back to how it was and the form says why.
   function selectBlocker(ts: TaskSummary) {
     setSelectedBlockers(prev => [...prev, ts])
     setBlockerQuery('')
     setBlockerResults([])
     setShowDropdown(false)
     if (task) {
-      addBlocker.mutate({ taskId: task.id, blockerId: ts.id })
+      setError('')
+      addBlocker.mutate(
+        { taskId: task.id, blockerId: ts.id },
+        {
+          onError: e => {
+            setSelectedBlockers(prev => prev.filter(b => b.id !== ts.id))
+            setError(`Could not add ${ts.id} as a blocker: ${message(e)}`)
+          },
+        },
+      )
     }
   }
 
   function deselectBlocker(ts: TaskSummary) {
     setSelectedBlockers(prev => prev.filter(b => b.id !== ts.id))
     if (task) {
-      removeBlocker.mutate({ taskId: task.id, blockerId: ts.id })
+      setError('')
+      removeBlocker.mutate(
+        { taskId: task.id, blockerId: ts.id },
+        {
+          onError: e => {
+            setSelectedBlockers(prev => (prev.some(b => b.id === ts.id) ? prev : [...prev, ts]))
+            setError(`Could not remove the blocker ${ts.id}: ${message(e)}`)
+          },
+        },
+      )
     }
+  }
+
+  // The form holds something the user typed that is not saved.
+  const dirty = (Object.keys(text) as (keyof FormText)[]).some(k => text[k] !== base.text[k]) || blockerQuery.trim() !== ''
+
+  function onBackdropClick(e: React.MouseEvent) {
+    const fromBackdrop = pressedBackdrop.current
+    pressedBackdrop.current = false
+    if (e.target !== e.currentTarget || !fromBackdrop) return
+    if (dirty && !window.confirm('Discard what you typed in this form?')) return
+    onClose()
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -147,7 +194,10 @@ export default function TaskModal({
         onClose()
       } catch (err) {
         if (err instanceof ConflictError) setConflict(true)
-        else setError(`Could not save: ${message(err)}`)
+        else {
+          setError(`Could not save: ${message(err)}`)
+          setSessionError(err instanceof UnauthorizedError)
+        }
       }
       return
     }
@@ -169,6 +219,7 @@ export default function TaskModal({
       onClose()
     } catch (err) {
       setError(`Could not create the task: ${message(err)}`)
+      setSessionError(err instanceof UnauthorizedError)
     }
   }
 
@@ -206,7 +257,8 @@ export default function TaskModal({
     <div
       className="fixed inset-0 flex items-center justify-center z-50"
       style={{ background: 'rgba(0,0,0,0.6)' }}
-      onClick={onClose}
+      onMouseDown={e => { pressedBackdrop.current = e.target === e.currentTarget }}
+      onClick={onBackdropClick}
     >
       <div
         ref={dialogRef}
@@ -227,6 +279,7 @@ export default function TaskModal({
             placeholder="Title *"
             value={text.title}
             onChange={edit('title')}
+            readOnly={reloading}
             className="w-full px-3 py-2 rounded border text-sm"
             style={fieldStyle}
           />
@@ -235,6 +288,7 @@ export default function TaskModal({
             placeholder="Description"
             value={text.description}
             onChange={edit('description')}
+            readOnly={reloading}
             rows={3}
             className="w-full px-3 py-2 rounded border text-sm resize-none"
             style={fieldStyle}
@@ -247,6 +301,7 @@ export default function TaskModal({
                 id="task-priority"
                 value={text.priority}
                 onChange={edit('priority')}
+                disabled={reloading}
                 className="w-full px-3 py-2 rounded border text-sm"
                 style={fieldStyle}
               >
@@ -259,6 +314,7 @@ export default function TaskModal({
                 id="task-status"
                 value={text.status}
                 onChange={edit('status')}
+                disabled={reloading}
                 className="w-full px-3 py-2 rounded border text-sm"
                 style={fieldStyle}
               >
@@ -274,6 +330,7 @@ export default function TaskModal({
                 id="task-assignee"
                 value={text.assignee_id}
                 onChange={edit('assignee_id')}
+                disabled={reloading}
                 className="w-full px-3 py-2 rounded border text-sm"
                 style={fieldStyle}
               >
@@ -291,6 +348,7 @@ export default function TaskModal({
                 placeholder="Points"
                 value={text.points}
                 onChange={edit('points')}
+                readOnly={reloading}
                 min="0"
                 className="w-full px-3 py-2 rounded border text-sm"
                 style={fieldStyle}
@@ -305,6 +363,7 @@ export default function TaskModal({
                 id="task-sprint"
                 value={text.sprint_id}
                 onChange={edit('sprint_id')}
+                disabled={reloading}
                 className="w-full px-3 py-2 rounded border text-sm"
                 style={fieldStyle}
               >
@@ -323,6 +382,7 @@ export default function TaskModal({
               placeholder="bug, frontend, …"
               value={text.labels}
               onChange={edit('labels')}
+              readOnly={reloading}
               className="w-full px-3 py-2 rounded border text-sm"
               style={fieldStyle}
             />

@@ -1,5 +1,6 @@
 import type { Artifact, Note, Task, TaskSummary, Project, User, Sprint, SprintSummary, CreateTaskInput, UpdateTaskInput, Secondary } from './types'
 import { ApiError, ConflictError, UnauthorizedError } from './errors'
+import { announceSignedIn } from './session'
 
 const TOKEN_KEY = 'keroagile_token'
 
@@ -9,6 +10,7 @@ export function getToken(): string | null {
 
 export function setToken(token: string): void {
   localStorage.setItem(TOKEN_KEY, token)
+  announceSignedIn()
 }
 
 export function clearToken(): void {
@@ -46,8 +48,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
   if (res.status === 401) {
     if (path === '/api/auth/login') throw new UnauthorizedError('Wrong user or password')
-    clearToken()
-    onUnauthorized()
+    // Only the session this request was sent with has ended: a request that
+    // was on its way while the user signed in again leaves the new one alone.
+    if (getToken() === token) {
+      clearToken()
+      onUnauthorized()
+    }
     throw new UnauthorizedError('Your session ended; sign in again.')
   }
 

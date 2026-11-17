@@ -4,7 +4,7 @@ import type { SprintSummary, Task } from '../api/types'
 import { useToast } from '../hooks/useToast'
 import { useRoute } from '../hooks/useRoute'
 import { getCurrentUserId } from '../api/client'
-import { groupTasks, visibleIds } from '../lib/board'
+import { groupTasks, revealOptions, visibleIds } from '../lib/board'
 import { sortAndFilterProjects, type SprintFilter } from '../lib/projects'
 import { tint } from '../lib/colour'
 import AppHeader from '../components/AppHeader'
@@ -13,7 +13,7 @@ import ProjectSidebar from '../components/ProjectSidebar'
 import StatusBar from '../components/StatusBar'
 import TaskModal from '../components/TaskModal'
 import TaskDetail from '../components/TaskDetail'
-import { LoadError } from '../components/ErrorBoundary'
+import ErrorBoundary, { LoadError } from '../components/ErrorBoundary'
 import { SyncStatus } from '../components/SyncStatus'
 import { FrozenProjectBanner } from '../components/FrozenProjectBanner'
 
@@ -64,21 +64,44 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
   const [doneExpanded, setDoneExpanded] = useState(false)
   const [focus, setFocus] = useState<Panel>('board')
   const [modal, setModal] = useState<ModalState>({ open: false })
+  const [revealedKey, setRevealedKey] = useState<string | null>(null)
   const { toasts, push: pushToast, dismiss } = useToast()
 
   const tasksQ = useTasks({ project_id: projectId ?? undefined })
   const { data: sprints = [] } = useSprints(projectId ?? undefined)
   const tasks = useMemo(() => tasksQ.data ?? [], [tasksQ.data])
   const me = getCurrentUserId()
+
+  // Undo whatever keeps ticket `id` off the board (collapsed Done, the /
+  // filter, the sprint filter), so the selection is always a row on show.
+  // The chosen sprint is kept.
+  function unhide(id: string) {
+    const opts = { doneExpanded, filter: scope.filter, sprint: scope.sprint, me }
+    const next = revealOptions(tasks, id, opts)
+    if (next === opts) return
+    if (next.filter !== opts.filter || next.sprint !== opts.sprint) updateScope({ filter: next.filter, sprint: next.sprint })
+    if (next.doneExpanded !== doneExpanded) setDoneExpanded(next.doneExpanded)
+  }
+
+  // Each time the URL names a new ticket (a link, a reload, back/forward, a
+  // blocker click) reveal it, once its board has loaded. Done while rendering,
+  // so the hidden ticket never flashes past; a filter typed later is not undone.
+  const revealKey = route.ticketId && tasksQ.data ? `${projectId}/${route.ticketId}` : null
+  if (revealKey !== revealedKey) {
+    setRevealedKey(revealKey)
+    if (route.ticketId && tasksQ.data) unhide(route.ticketId)
+  }
+
   const sections = useMemo(
     () => groupTasks(tasks, { doneExpanded, filter: scope.filter, sprint: scope.sprint, me }),
     [tasks, doneExpanded, scope.filter, scope.sprint, me],
   )
 
-  // The ticket named in the URL; with none (or one not on this board), the
-  // first row, as the terminal UI's cursor starts on the first row.
-  const selected =
-    tasks.find(t => t.id === route.ticketId) ?? tasks.find(t => t.id === visibleIds(sections)[0]) ?? null
+  // The ticket named in the URL when it is a row on show; otherwise the first
+  // row, as the terminal UI's cursor starts on the first row.
+  const ids = visibleIds(sections)
+  const selectedId = route.ticketId && ids.includes(route.ticketId) ? route.ticketId : ids[0] ?? null
+  const selected = tasks.find(t => t.id === selectedId) ?? null
 
   function selectProject(id: string) {
     if (id !== projectId) navigate({ projectId: id, ticketId: null })
@@ -86,6 +109,13 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
 
   function selectTicket(id: string) {
     navigate({ projectId, ticketId: id }, { replace: true })
+  }
+
+  // Select a ticket wherever it is: switch project if it is in another (its
+  // board reveals it once loaded), else undo what hides it here. Pushes the URL.
+  function revealTicket(id: string, pid: string | null = projectId) {
+    if (pid === projectId) unhide(id)
+    navigate({ projectId: pid, ticketId: id })
   }
 
   // Choosing a sprint filters the board to it and makes it the target of s/S;
@@ -136,6 +166,7 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
             scope={scopeCaption(scope, sprints)}
             focused={focus === 'board'}
             loading={tasksQ.isLoading}
+            loaded={tasksQ.data !== undefined}
             error={tasksQ.isError ? tasksQ.error : null}
             onRetry={() => tasksQ.refetch()}
             banner={project?.sync_status === 'frozen' && (
@@ -156,14 +187,17 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
           onFocus={() => setFocus('detail')}
         >
           {selected ? (
-            <TaskDetail
-              key={selected.id}
-              task={selected}
-              onClose={() => navigate({ projectId, ticketId: null }, { replace: true })}
-              onEdit={() => setModal({ open: true, task: selected })}
-              onToast={pushToast}
-              onOpenTicket={(pid, id) => navigate({ projectId: pid, ticketId: id })}
-            />
+            // A ticket that fails to render blanks only this panel; choosing
+            // another ticket starts a fresh boundary.
+            <ErrorBoundary key={selected.id} title="This ticket failed to show.">
+              <TaskDetail
+                task={selected}
+                onClose={() => navigate({ projectId, ticketId: null }, { replace: true })}
+                onEdit={() => setModal({ open: true, task: selected })}
+                onToast={pushToast}
+                onOpenTicket={(pid, id) => revealTicket(id, pid)}
+              />
+            </ErrorBoundary>
           ) : (
             <p className="p-4 text-xs" style={muted}>{tasksQ.isLoading ? 'Loading…' : 'No ticket selected.'}</p>
           )}

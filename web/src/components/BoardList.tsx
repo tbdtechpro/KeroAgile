@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { Priority, Status, Task } from '../api/types'
-import type { Section } from '../lib/board'
+import { collapsedLine, DONE_COLLAPSE_OVER, type Section } from '../lib/board'
 import { tint } from '../lib/colour'
 import { LoadError } from './ErrorBoundary'
 
@@ -71,6 +71,7 @@ export default function BoardList({
   scope,
   focused,
   loading,
+  loaded,
   error,
   onRetry,
   banner,
@@ -85,6 +86,8 @@ export default function BoardList({
   scope: string
   focused: boolean
   loading: boolean
+  /** The tickets have loaded at least once (an error then is a failed refresh). */
+  loaded: boolean
   error: unknown
   onRetry: () => void
   banner?: ReactNode
@@ -103,14 +106,15 @@ export default function BoardList({
   }
 
   let body: ReactNode
-  if (error) {
+  if (error && !loaded) {
     body = <LoadError title="Could not load the tickets." error={error} onRetry={onRetry} />
   } else if (loading) {
     body = <p className="p-2" style={muted}>Loading tickets…</p>
   } else {
     body = sections.map(s => {
       const colour = STATUS_COLOUR[s.status]
-      const isDone = s.status === 'done'
+      // Done can fold away only when it is long enough to collapse.
+      const isDone = s.status === 'done' && s.total > DONE_COLLAPSE_OVER
       return (
         <div key={s.status} className="mb-2" data-status={s.status}>
           {isDone ? (
@@ -133,7 +137,7 @@ export default function BoardList({
           {s.collapsed ? (
             s.total > 0 && (
               <button type="button" tabIndex={-1} onClick={onToggleDone} className="pl-4 text-left whitespace-pre" style={muted}>
-                {s.total} tasks  ▸ collapsed
+                {collapsedLine(s.total)}
               </button>
             )
           ) : (
@@ -184,6 +188,10 @@ export default function BoardList({
       <p className="px-2 pb-1 truncate shrink-0" style={muted}>{scope}</p>
       <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2">
         {banner && <div className="mb-2">{banner}</div>}
+        {/* A failed refresh keeps the last copy on show, under the error. */}
+        {error != null && loaded && (
+          <LoadError title="Could not refresh the tickets; showing the last copy." error={error} onRetry={onRetry} />
+        )}
         {body}
       </div>
     </div>

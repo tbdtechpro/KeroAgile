@@ -1,7 +1,20 @@
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import type { Project, Status, Task } from '../api/types'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import type { ComponentProps } from 'react'
+import type { Project, SprintSummary, Status, Task } from '../api/types'
+
+// A ticket whose detail fails to render, to check that it blanks only the detail.
+const bad = vi.hoisted(() => ({ id: null as string | null }))
+vi.mock('../components/TaskDetail', async importOriginal => {
+  const Real = (await importOriginal<typeof import('../components/TaskDetail')>()).default
+  return {
+    default: (props: ComponentProps<typeof Real>) => {
+      if (props.task.id === bad.id) throw new Error('cannot show this ticket')
+      return <Real {...props} />
+    },
+  }
+})
 
 vi.mock('../api/client', () => ({
   api: {
@@ -33,21 +46,38 @@ const t = (id: string, status: Status, title: string, extra: Partial<Task> = {})
 
 const tasks = [
   t('DM-001', 'done', 'Design the login page'),
-  t('DM-002', 'todo', 'Write the guide', { assignee_id: 'claude', blockers: ['DM-003'] }),
+  t('DM-002', 'todo', 'Write the guide', { assignee_id: 'claude', blockers: ['DM-003', 'DM-008'] }),
   t('DM-003', 'backlog', 'Sketch the menu'),
   t('DM-004', 'in_progress', 'Wire the menu'),
   t('DM-005', 'done', 'Pick a font'),
-  t('DM-006', 'todo', 'Add the footer'),
+  t('DM-006', 'todo', 'Add the footer', { sprint_id: 7 }),
+  t('DM-007', 'done', 'Choose colours'),
+  t('DM-008', 'done', 'Draw the logo'),
 ]
+const sprint7: SprintSummary = {
+  sprint: { id: 7, project_id: 'DM', name: 'Sprint seven', start_date: null, end_date: null, status: 'active' },
+  task_count: 1,
+}
 
 function setup(path: string) {
   window.history.replaceState({}, '', path)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(
+  return { qc, ...render(
     <QueryClientProvider client={qc}>
       <BoardPage />
     </QueryClientProvider>,
-  )
+  ) }
+}
+
+const selectedId = () =>
+  screen.getAllByTestId('board-row').find(r => r.getAttribute('aria-current') === 'true')?.getAttribute('data-id')
+const collapsed = /4 tasks\s+▸ collapsed\s+\[z\] expand/
+
+function popTo(path: string) {
+  act(() => {
+    window.history.pushState({}, '', path)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
 }
 
 const headings = () => screen.getAllByTestId('section-heading').map(h => h.textContent?.replace(/\s+/g, ' ').trim())
@@ -58,7 +88,8 @@ beforeEach(() => {
   mocked.listProjects.mockResolvedValue([proj('ZZ', 'Zeta'), proj('DM', 'Demo'), proj('AB', 'Beta')])
   mocked.listTasks.mockResolvedValue(tasks)
   mocked.getTask.mockImplementation(async id => tasks.find(x => x.id === id)!)
-  mocked.listSprints.mockResolvedValue([])
+  mocked.listSprints.mockResolvedValue([sprint7])
+  bad.id = null
   mocked.listArtifacts.mockResolvedValue([])
   mocked.listUsers.mockResolvedValue([])
   mocked.getSyncStatus.mockResolvedValue({ state: 'standalone' } as never)
@@ -73,9 +104,9 @@ describe('BoardPage', () => {
   test('shows the sections in TUI order with their counts, Done collapsed', async () => {
     setup('/p/DM')
     await screen.findByText('Write the guide')
-    expect(headings()).toEqual(['◆ Backlog (1)', '◆ To Do (2)', '◆ In Progress (1)', '◆ Review (0)', '◆ Done (2)'])
+    expect(headings()).toEqual(['◆ Backlog (1)', '◆ Todo (2)', '◆ In Progress (1)', '◆ Review (0)', '◆ Done (4)'])
     expect(rowIds()).toEqual(['DM-003', 'DM-002', 'DM-006', 'DM-004'])
-    expect(screen.getByText(/2 tasks\s+▸ collapsed/)).toBeInTheDocument()
+    expect(screen.getByText(collapsed)).toBeInTheDocument()
     expect(mocked.listTasks).toHaveBeenCalledWith({ project_id: 'DM' })
   })
 
@@ -126,8 +157,8 @@ describe('BoardPage', () => {
 
   test('clicking the collapsed Done line shows its rows', async () => {
     setup('/p/DM')
-    fireEvent.click(await screen.findByText(/2 tasks\s+▸ collapsed/))
-    expect(rowIds()).toEqual(['DM-003', 'DM-002', 'DM-006', 'DM-004', 'DM-001', 'DM-005'])
+    fireEvent.click(await screen.findByText(collapsed))
+    expect(rowIds()).toEqual(['DM-003', 'DM-002', 'DM-006', 'DM-004', 'DM-001', 'DM-005', 'DM-007', 'DM-008'])
   })
 
   test('the filter box narrows the list by ID, title or label', async () => {
@@ -183,5 +214,87 @@ describe('BoardPage', () => {
     setup('/p/DM')
     await screen.findByText('Write the guide')
     expect(screen.getByText(/j\/k next\/prev · m move/)).toBeInTheDocument()
+  })
+
+  describe('a ticket that is not on show is revealed', () => {
+    test('a link to a ticket in collapsed Done expands Done and highlights its row', async () => {
+      setup('/p/DM/DM-005')
+      await waitFor(() => expect(selectedId()).toBe('DM-005'))
+      expect(screen.queryByText(collapsed)).not.toBeInTheDocument()
+      expect(within(screen.getByTestId('detail-panel')).getByText('Pick a font')).toBeInTheDocument()
+    })
+
+    test('a ticket outside the sprint filter resets the filter to all, keeping the chosen sprint', async () => {
+      setup('/p/DM')
+      await screen.findByText('Write the guide')
+      fireEvent.keyDown(screen.getByTestId('project-sidebar'), { key: 'Enter' })
+      fireEvent.click(await screen.findByText('Sprint seven'))
+      await waitFor(() => expect(rowIds()).toEqual(['DM-006']))
+      expect(screen.getByText('Sprint: Sprint seven')).toBeInTheDocument()
+
+      popTo('/p/DM/DM-004')
+
+      await waitFor(() => expect(selectedId()).toBe('DM-004'))
+      expect(rowIds()).toEqual(['DM-003', 'DM-002', 'DM-006', 'DM-004'])
+      expect(screen.getByText('All tasks · chosen: Sprint seven')).toBeInTheDocument()
+    })
+
+    test('a ticket hidden by the / filter clears the filter', async () => {
+      setup('/p/DM')
+      await screen.findByText('Write the guide')
+      fireEvent.change(screen.getByLabelText('Filter tickets'), { target: { value: 'menu' } })
+      expect(rowIds()).toEqual(['DM-003', 'DM-004'])
+
+      popTo('/p/DM/DM-006')
+
+      await waitFor(() => expect(selectedId()).toBe('DM-006'))
+      expect(screen.getByLabelText('Filter tickets')).toHaveValue('')
+    })
+
+    test('typing a filter that hides the selected ticket is not undone', async () => {
+      setup('/p/DM/DM-006')
+      await waitFor(() => expect(selectedId()).toBe('DM-006'))
+      fireEvent.change(screen.getByLabelText('Filter tickets'), { target: { value: 'menu' } })
+      expect(rowIds()).toEqual(['DM-003', 'DM-004'])
+      expect(screen.getByLabelText('Filter tickets')).toHaveValue('menu')
+    })
+
+    test('a blocker click into collapsed Done expands Done and selects it', async () => {
+      setup('/p/DM/DM-002')
+      const detail = await screen.findByTestId('detail-panel')
+      await waitFor(() => expect(within(detail).getByText('Write the guide')).toBeInTheDocument())
+      const before = window.history.length
+      fireEvent.click(within(detail).getByText('DM-008'))
+      await waitFor(() => expect(selectedId()).toBe('DM-008'))
+      expect(window.location.pathname).toBe('/p/DM/DM-008')
+      expect(window.history.length).toBe(before + 1)
+      expect(within(detail).getByText('Draw the logo')).toBeInTheDocument()
+    })
+  })
+
+  test('a failed poll keeps the rows and shows the error with Retry above them', async () => {
+    const { qc } = setup('/p/DM')
+    await screen.findByText('Write the guide')
+    mocked.listTasks.mockRejectedValueOnce(new Error('poll failed'))
+    await act(() => qc.refetchQueries({ queryKey: ['tasks'] }))
+    expect(await screen.findByText('poll failed')).toBeInTheDocument()
+    expect(rowIds()).toEqual(['DM-003', 'DM-002', 'DM-006', 'DM-004'])
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  test('a ticket that fails to render blanks only the detail panel', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    bad.id = 'DM-006'
+    setup('/p/DM/DM-006')
+    const detail = await screen.findByTestId('detail-panel')
+    expect(await within(detail).findByText('cannot show this ticket')).toBeInTheDocument()
+    expect(screen.getByTestId('header-title')).toHaveTextContent('Demo')
+    expect(screen.getByTestId('project-sidebar')).toBeInTheDocument()
+    expect(rowIds()).toEqual(['DM-003', 'DM-002', 'DM-006', 'DM-004'])
+
+    fireEvent.click(screen.getByText('Wire the menu'))
+    await waitFor(() => expect(within(detail).getByText('Wire the menu')).toBeInTheDocument())
+    expect(within(detail).queryByText('cannot show this ticket')).not.toBeInTheDocument()
+    quiet.mockRestore()
   })
 })

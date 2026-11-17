@@ -24,9 +24,20 @@ export function LoadError({ title, error, onRetry }: { title: string; error: unk
 }
 
 type State = { error: unknown }
+type Props = {
+  children: ReactNode
+  /** What the fallback says failed. */
+  title?: string
+  /** Shown above the fallback (the page header, so the links stay usable). */
+  before?: ReactNode
+}
 
-/** Catches a page that throws while rendering, so one bad ticket cannot blank the app. */
-export default class ErrorBoundary extends Component<{ children: ReactNode }, State> {
+/**
+ * Catches a part of the page that throws while rendering, so it alone is
+ * replaced by the error. Give it a `key` to start afresh when what it shows
+ * changes (the detail panel is keyed by the ticket).
+ */
+export default class ErrorBoundary extends Component<Props, State> {
   state: State = { error: null }
 
   static getDerivedStateFromError(error: unknown): State {
@@ -40,11 +51,14 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, St
   render() {
     if (this.state.error) {
       return (
-        <LoadError
-          title="This page failed to show."
-          error={this.state.error}
-          onRetry={() => this.setState({ error: null })}
-        />
+        <>
+          {this.props.before}
+          <LoadError
+            title={this.props.title ?? 'This page failed to show.'}
+            error={this.state.error}
+            onRetry={() => this.setState({ error: null })}
+          />
+        </>
       )
     }
     return this.props.children

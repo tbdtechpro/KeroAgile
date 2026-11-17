@@ -71,9 +71,13 @@ function AppShell() {
 
   return (
     <div className="flex flex-col h-screen">
-      {/* The board page draws the header itself, with the open project's name. */}
+      {/* The board page draws the header itself, with the open project's name;
+          if the page fails as a whole, the boundary keeps a header so Sync and
+          Sign out stay usable. (A ticket that fails blanks only the detail.) */}
       {page === 'board' ? (
-        <ErrorBoundary key="board"><BoardPage nav={nav} /></ErrorBoundary>
+        <ErrorBoundary key="board" before={<AppHeader>{nav}</AppHeader>}>
+          <BoardPage nav={nav} />
+        </ErrorBoundary>
       ) : (
         <>
           <AppHeader>{nav}</AppHeader>

@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { Artifact } from '../api/types'
 
 const TEXT_KINDS = new Set(['script', 'log'])
 const TEXT_LIMIT = 16 * 1024
 const TEXT_LINES = 20
+// Signed links last 10 minutes; one older than this is replaced before use.
+const URL_MAX_AGE_MS = 8 * 60_000
+
+const now = () => Date.now()
 
 function previewable(a: Artifact): boolean {
   const t = a.media_type ?? ''
@@ -26,6 +30,8 @@ function Viewer({ file }: { file: Artifact }) {
   const [text, setText] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [zoom, setZoom] = useState(false)
+  const [urlAt, setUrlAt] = useState(0)
+  const [retried, setRetried] = useState(false)
   const type = file.media_type ?? ''
   const isText = !type.startsWith('image/') && !type.startsWith('audio/') && !type.startsWith('video/')
 
@@ -35,6 +41,7 @@ function Viewer({ file }: { file: Artifact }) {
       .then(async ({ url }) => {
         if (cancelled) return
         if (!isText) {
+          setUrlAt(now())
           setUrl(url)
           return
         }
@@ -55,8 +62,35 @@ function Viewer({ file }: { file: Artifact }) {
     }
   }, [file.id, file.size, isText])
 
-  const failed = (what: string) => () =>
+  // A link may have expired: ask for a new one, once, before giving up.
+  const refresh = useCallback(async (): Promise<boolean> => {
+    try {
+      const { url } = await api.artifactURL(file.id)
+      setUrlAt(now())
+      setUrl(url)
+      return true
+    } catch {
+      return false
+    }
+  }, [file.id])
+
+  const closeViewer = useCallback(() => setZoom(false), [])
+
+  const failed = (what: string) => () => {
+    if (!retried) {
+      setRetried(true)
+      void refresh().then(ok => {
+        if (!ok) setError(what)
+      })
+      return
+    }
     setError(file.where === 'remote' ? `${what} — the file is stored on the remote, which may not be reachable now` : what)
+  }
+
+  async function openViewer() {
+    if (now() - urlAt > URL_MAX_AGE_MS) await refresh()
+    setZoom(true)
+  }
 
   if (error) return <p className="text-xs mt-1" style={{ color: 'var(--ka-red)' }}>{error}</p>
   if (isText) {
@@ -75,10 +109,10 @@ function Viewer({ file }: { file: Artifact }) {
     const alt = file.note || file.name
     return (
       <>
-        <button type="button" onClick={() => setZoom(true)} aria-label={`Open ${file.name} full size`} className="mt-1 block">
+        <button type="button" onClick={() => void openViewer()} aria-label={`Open ${file.name} full size`} className="mt-1 block">
           <img src={url} alt={alt} className="rounded" style={{ height: 96, maxWidth: '100%', objectFit: 'contain' }} onError={failed('The image could not be loaded')} />
         </button>
-        {zoom && <ImageViewer src={url} alt={alt} onClose={() => setZoom(false)} />}
+        {zoom && <ImageViewer src={url} alt={alt} onClose={closeViewer} />}
       </>
     )
   }
@@ -91,13 +125,23 @@ function Viewer({ file }: { file: Artifact }) {
 // down; Escape or a click outside the image closes it and focus goes back.
 function ImageViewer({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
+  const closeBtn = useRef<HTMLButtonElement>(null)
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  })
+  // Once per open: remember where focus was, take it, give it back on close.
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
-    ref.current?.focus()
+    closeBtn.current?.focus()
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         e.stopPropagation()
-        onClose()
+        onCloseRef.current()
+      } else if (e.key === 'Tab') {
+        // The close button is the only control: focus stays on it.
+        e.preventDefault()
+        closeBtn.current?.focus()
       }
     }
     document.addEventListener('keydown', onKey, true)
@@ -105,18 +149,27 @@ function ImageViewer({ src, alt, onClose }: { src: string; alt: string; onClose:
       document.removeEventListener('keydown', onKey, true)
       before?.focus?.()
     }
-  }, [onClose])
+  }, [])
   return (
     <div
       ref={ref}
       role="dialog"
       aria-modal="true"
       aria-label={alt}
-      tabIndex={-1}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 outline-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: 'rgba(0,0,0,0.8)' }}
     >
+      <button
+        ref={closeBtn}
+        type="button"
+        aria-label="Close"
+        onClick={onClose}
+        className="absolute top-3 right-4 text-lg"
+        style={{ color: 'white' }}
+      >
+        ✕
+      </button>
       <img src={src} alt={alt} onClick={e => e.stopPropagation()} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
     </div>
   )

@@ -1,7 +1,7 @@
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-
-const SAFE = /^(https?:|mailto:)/i
+import remarkBreaks from 'remark-breaks'
+import { safeHref } from '../lib/safeHref'
 
 // Only http, https and mailto become links; anything else (javascript:, data:,
 // relative paths) is shown as its text. Images are never fetched: their alt
@@ -11,8 +11,8 @@ export default function Markdown({ text }: { text: string }) {
   return (
     <div className="ka-md text-sm break-words" style={{ color: 'var(--ka-text)' }}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        urlTransform={url => (SAFE.test(url.trim()) ? url : '')}
+        remarkPlugins={[remarkGfm, remarkBreaks]}
+        urlTransform={url => safeHref(url) ?? ''}
         components={{
           a: ({ href, children }) =>
             href ? (

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Task } from '../api/types'
 import { useAddNote } from '../api/queries'
 import FileList from './FileList'
+import { safeHref } from '../lib/safeHref'
 import Markdown from './Markdown'
 import FilePreview from './FilePreview'
 
@@ -48,8 +49,8 @@ export default function TicketRecords({
               return (
                 <li key={l.id} className="text-xs flex gap-2 items-baseline">
                   <span className="shrink-0 w-12" style={muted}>{l.kind}</span>
-                  {l.url ? (
-                    <a href={l.url} target="_blank" rel="noopener noreferrer" className="shrink-0 underline" style={{ color: 'var(--ka-accent-lt)' }}>{ref}</a>
+                  {safeHref(l.url) ? (
+                    <a href={safeHref(l.url)!} target="_blank" rel="noopener noreferrer" className="shrink-0 underline" style={{ color: 'var(--ka-accent-lt)' }}>{ref}</a>
                   ) : (
                     <code className="shrink-0" style={{ color: 'var(--ka-accent-lt)' }}>{ref}</code>
                   )}

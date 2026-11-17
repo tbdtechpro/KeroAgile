@@ -37,4 +37,46 @@ describe('Markdown', () => {
     const { container } = render(<Markdown text={'| a | b |\n|---|---|\n| 1 | 2 |'} />)
     expect(container.querySelector('table')).not.toBeNull()
   })
+
+  test.each([
+    ['data:', '[x](data:text/html,hi)'],
+    ['vbscript:', '[x](vbscript:msgbox(1))'],
+    ['tab-obfuscated', '[x](java\tscript:alert(1))'],
+    ['newline-obfuscated', '[x](<java\nscript:alert(1)>)'],
+    ['reference-style', '[x][r]\n\n[r]: javascript:alert(1)'],
+  ])('%s link has no anchor', (_n, src) => {
+    const { container } = render(<Markdown text={src} />)
+    expect(container.querySelector('a')).toBeNull()
+  })
+
+  test('an image with a javascript: source renders no img and no anchor', () => {
+    const { container } = render(<Markdown text="![x](javascript:alert(1))" />)
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('a')).toBeNull()
+  })
+
+  test('a bare autolink becomes a safe anchor', () => {
+    const { container } = render(<Markdown text="see https://example.com now" />)
+    const a = container.querySelector('a')!
+    expect(a.getAttribute('href')).toBe('https://example.com')
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer')
+  })
+
+  test('an img tag with onerror is text, not an element', () => {
+    const { container } = render(<Markdown text="<img src=x onerror=alert(1)>" />)
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.textContent).toContain('onerror')
+  })
+
+  test('a link title is not an attribute', () => {
+    const { container } = render(<Markdown text={'[x](https://example.com "x onmouseover=alert(1)")'} />)
+    const a = container.querySelector('a')!
+    expect(a.getAttribute('onmouseover')).toBeNull()
+    expect(a.getAttribute('title')).toBeNull()
+  })
+
+  test('single line breaks are kept', () => {
+    const { container } = render(<Markdown text={'line one\nline two'} />)
+    expect(container.querySelector('br')).not.toBeNull()
+  })
 })

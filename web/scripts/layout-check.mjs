@@ -93,6 +93,38 @@ async function run([w, h]) {
   })
   await step('sidebar lists every project', async () =>
     (await page.locator('[data-testid="project-row"]').count()) >= 30)
+  // With 31 projects only the rows scroll: BOARD and the buttons under it stay on screen.
+  await step('BOARD summary and Add synced project are on screen with 31 projects', async () => {
+    const sb = await page.locator('[data-testid="project-sidebar"]').boundingBox({ timeout: 3000 })
+    const summary = await page.locator('[data-testid="board-summary"]').boundingBox({ timeout: 3000 })
+    const add = await page.getByText('+ Add synced project').boundingBox({ timeout: 3000 })
+    const within = b => !!b && !!sb && b.y >= sb.y && b.y + b.height <= sb.y + sb.height + 0.5
+    return { ok: inside(summary, w, h) && within(summary) && inside(add, w, h) && within(add), detail: `sidebar ${JSON.stringify(sb)} summary ${JSON.stringify(summary)} add ${JSON.stringify(add)}` }
+  })
+  await step('the unfiled-files list opens inside the window', async () => {
+    await page.getByRole('button', { name: /Unfiled files/ }).click({ timeout: 3000 })
+    const pop = page.locator('[data-testid="unfiled-popover"]')
+    await pop.waitFor({ timeout: 3000 })
+    const box = await pop.boundingBox()
+    await page.getByRole('button', { name: /Unfiled files/ }).click()
+    await pop.waitFor({ state: 'detached', timeout: 3000 })
+    return { ok: inside(box, w, h) && box.height >= 80, detail: JSON.stringify(box) }
+  })
+  await step('the selected project stays in view after 25 x j in the sidebar', async () => {
+    const sidebar = page.locator('[data-testid="project-sidebar"]')
+    await sidebar.focus({ timeout: 3000 })
+    for (let i = 0; i < 25; i++) await page.keyboard.press('j')
+    await page.waitForTimeout(300)
+    const r = await page.evaluate(() => {
+      const list = document.querySelector('[data-testid="sidebar-rows"]').getBoundingClientRect()
+      const sel = [...document.querySelectorAll('[data-testid="project-row"]')].find(b => b.textContent.includes('▶'))
+      const s = sel?.getBoundingClientRect()
+      return { list: [list.top, list.bottom], row: s ? [s.top, s.bottom] : null, name: sel?.textContent }
+    })
+    const ok = !!r.row && r.row[0] >= r.list[0] - 0.5 && r.row[1] <= r.list[1] + 0.5 && r.row[1] <= h
+    return { ok, detail: JSON.stringify(r) }
+  })
+  await openBoard(page).catch(() => {})
   await step('Done is collapsed', async () => {
     const rows = await page.locator('[data-status="done"] [data-testid="board-row"]').count()
     return { ok: rows === 0 && (await page.locator('[data-status="done"]').count()) === 1, detail: `${rows} Done rows shown` }

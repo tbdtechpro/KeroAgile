@@ -189,6 +189,39 @@ describe('BoardPage', () => {
     expect(mocked.listTasks).toHaveBeenCalledWith({ project_id: 'ZZ' })
   })
 
+  test('j and k in the sidebar replace the URL; a click pushes it', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    const sidebar = screen.getByTestId('project-sidebar')
+    const before = window.history.length
+    fireEvent.keyDown(sidebar, { key: 'j' })
+    await waitFor(() => expect(window.location.pathname).toBe('/p/ZZ'))
+    fireEvent.keyDown(sidebar, { key: 'k' })
+    await waitFor(() => expect(window.location.pathname).toBe('/p/DM'))
+    expect(window.history.length).toBe(before)
+    fireEvent.click(screen.getByText('Beta'))
+    await waitFor(() => expect(window.location.pathname).toBe('/p/AB'))
+    expect(window.history.length).toBe(before + 1)
+  })
+
+  test('the BOARD counts are the board\'s own, and follow a move', async () => {
+    setup('/p/DM/DM-004')
+    await waitFor(() => expect(selectedId()).toBe('DM-004'))
+    const sidebar = screen.getByTestId('project-sidebar')
+    const count = (label: string) => within(sidebar).getByText(label, { selector: 'span' }).nextElementSibling?.textContent
+    // The project list said 2 done; the board holds 4.
+    expect(count('Done')).toBe('4')
+    expect(count('In Progress')).toBe('1')
+    const loads = mocked.listProjects.mock.calls.length
+    const moved = tasks.map(x => (x.id === 'DM-004' ? { ...x, status: 'review' as Status } : x))
+    mocked.moveTask.mockResolvedValue(moved.find(x => x.id === 'DM-004')!)
+    mocked.listTasks.mockResolvedValue(moved)
+    fireEvent.keyDown(screen.getByTestId('board-list'), { key: 'm' })
+    await waitFor(() => expect(count('Review')).toBe('1'))
+    expect(count('In Progress')).toBe('0')
+    await waitFor(() => expect(mocked.listProjects.mock.calls.length).toBeGreaterThan(loads))
+  })
+
   test('a failed ticket load shows the error and a Retry button, not an empty board', async () => {
     mocked.listTasks.mockRejectedValueOnce(new Error('server down'))
     setup('/p/DM')

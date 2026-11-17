@@ -29,6 +29,10 @@ function sameFilter(a: SprintFilter, b: SprintFilter): boolean {
 
 const muted = { color: 'var(--ka-muted)' }
 
+// Only the list of rows scrolls; the heading, the filter box, BOARD and the
+// buttons under it stay on screen however many projects there are.
+const ROWS = 'flex flex-col gap-0.5 min-h-0 shrink overflow-y-auto'
+
 export default function ProjectSidebar({
   projectId,
   sprintFilter,
@@ -36,13 +40,17 @@ export default function ProjectSidebar({
   onSelectSprint,
   focused,
   onToast,
+  boardCounts,
 }: {
   projectId: string | null
   sprintFilter: SprintFilter
-  onSelectProject: (id: string) => void
+  /** `replace` for a cursor move (j/k): the page replaces the URL rather than adding to history. */
+  onSelectProject: (id: string, opts?: { replace?: boolean }) => void
   onSelectSprint: (filter: SprintFilter) => void
   focused: boolean
   onToast: (msg: string, type: 'success' | 'error') => void
+  /** The open project's tickets per status, counted from the board itself. */
+  boardCounts?: Record<Status, number> | null
 }) {
   const { data: projects = [] } = useProjects()
   const { data: sprints = [] } = useSprints(projectId ?? undefined)
@@ -50,43 +58,45 @@ export default function ProjectSidebar({
 
   const [mode, setMode] = useState<'projects' | 'sprints'>('projects')
   const [query, setQuery] = useState('')
-  const [sprintCursor, setSprintCursor] = useState(0)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [showAddSynced, setShowAddSynced] = useState(false)
   const boxRef = useRef<HTMLDivElement>(null)
   const filterRef = useRef<HTMLInputElement>(null)
   const newRef = useRef<HTMLInputElement>(null)
+  const currentRef = useRef<HTMLButtonElement>(null)
+  const sending = useRef(false)
 
   const shown = sortAndFilterProjects(projects, query)
   const current = projects.find(p => p.id === projectId)
+  const counts = boardCounts ?? current?.counts
   const sprintRows: SprintRow[] = [
     ...FIXED_ROWS,
     ...sprints.map((s): SprintRow => ({ label: s.sprint.name, filter: { kind: 'sprint', id: s.sprint.id }, summary: s })),
   ]
+  // The highlighted sprint row is the filter in force, however it was set
+  // (a row here, r, Back, a link into another project).
+  const sprintCursor = Math.max(sprintRows.findIndex(r => sameFilter(r.filter, sprintFilter)), 0)
 
   useEffect(() => { if (creating) newRef.current?.focus() }, [creating])
 
-  function focusBox() { boxRef.current?.focus() }
+  // Keep the current row in view as the cursor moves.
+  useEffect(() => {
+    currentRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [projectId, mode, sprintCursor, shown.length, sprintRows.length])
 
-  function enterSprints() {
-    const at = sprintRows.findIndex(r => sameFilter(r.filter, sprintFilter))
-    setSprintCursor(Math.max(at, 0))
-    setMode('sprints')
-  }
+  function focusBox() { boxRef.current?.focus() }
 
   function moveProject(delta: number) {
     if (shown.length === 0) return
     const at = shown.findIndex(p => p.id === projectId)
     const next = Math.min(Math.max(at + delta, 0), shown.length - 1)
-    if (next !== at || at < 0) onSelectProject(shown[next].id)
+    if (next !== at || at < 0) onSelectProject(shown[next].id, { replace: true })
   }
 
   function moveSprint(delta: number) {
     const next = Math.min(Math.max(sprintCursor + delta, 0), sprintRows.length - 1)
-    if (next === sprintCursor) return
-    setSprintCursor(next)
-    onSelectSprint(sprintRows[next].filter)
+    if (next !== sprintCursor) onSelectSprint(sprintRows[next].filter)
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
@@ -100,14 +110,17 @@ export default function ProjectSidebar({
     if (mode === 'projects') {
       if (down) moveProject(1)
       else if (up) moveProject(-1)
-      else if (e.key === 'Enter' && projectId) enterSprints()
+      else if (e.key === 'Enter' && projectId) setMode('sprints')
       else if (e.key === '/') filterRef.current?.focus()
       else handled = false
     } else {
       if (down) moveSprint(1)
       else if (up) moveSprint(-1)
-      else if (e.key === 'Enter') setMode('projects')
-      else if (e.key === 'Escape') setMode('projects')
+      else if (e.key === 'Enter') {
+        // As in the terminal UI: apply the highlighted row, back to the projects.
+        onSelectSprint(sprintRows[sprintCursor].filter)
+        setMode('projects')
+      } else if (e.key === 'Escape') setMode('projects')
       else if (e.key === 'n') setCreating(true)
       else handled = false
     }
@@ -117,10 +130,13 @@ export default function ProjectSidebar({
   function submitSprint(e: React.FormEvent) {
     e.preventDefault()
     const name = newName.trim()
-    if (!name) return
+    // One sprint per submit: a second Enter while the first is on its way does nothing.
+    if (!name || sending.current || createSprint.isPending) return
+    sending.current = true
     createSprint.mutate(name, {
       onSuccess: () => { setCreating(false); setNewName(''); focusBox() },
       onError: err => onToast(err instanceof Error ? err.message : 'Could not create the sprint', 'error'),
+      onSettled: () => { sending.current = false },
     })
   }
 
@@ -137,7 +153,7 @@ export default function ProjectSidebar({
       data-panel="sidebar"
       tabIndex={0}
       onKeyDown={onKeyDown}
-      className="flex flex-col h-full overflow-y-auto rounded border p-2 text-xs outline-none"
+      className="flex flex-col h-full min-h-0 overflow-hidden rounded border p-2 text-xs outline-none"
       style={{
         background: 'var(--ka-panel)',
         borderColor: focused ? 'var(--ka-accent)' : tint('var(--ka-muted)', 40),
@@ -145,7 +161,7 @@ export default function ProjectSidebar({
     >
       {mode === 'projects' ? (
         <>
-          <p className="font-bold mb-1" style={muted}>PROJECTS</p>
+          <p className="font-bold mb-1 shrink-0" style={muted}>PROJECTS</p>
           <input
             ref={filterRef}
             value={query}
@@ -155,21 +171,27 @@ export default function ProjectSidebar({
             }}
             placeholder="filter"
             aria-label="Filter projects"
-            className="w-full mb-1 px-2 py-1 rounded border outline-none"
+            className="w-full mb-1 px-2 py-1 rounded border outline-none shrink-0"
             style={{ background: 'var(--ka-inset)', borderColor: tint('var(--ka-muted)', 40), color: 'var(--ka-text)' }}
           />
-          <div className="flex flex-col gap-0.5">
+          <div data-testid="sidebar-rows" className={ROWS}>
             {shown.map(p => (
               <button
                 key={p.id}
+                ref={p.id === projectId ? currentRef : undefined}
                 type="button"
                 tabIndex={-1}
                 data-testid="project-row"
                 onClick={() => { onSelectProject(p.id); focusBox() }}
-                className="w-full text-left px-2 py-1 rounded truncate"
+                className="w-full flex items-center gap-2 text-left px-2 py-1 rounded shrink-0 min-w-0"
                 style={rowStyle(p.id === projectId)}
               >
-                {p.id === projectId ? '▶ ' : '  '}<span>{p.name}</span>
+                <span className="truncate flex-1 min-w-0">
+                  {p.id === projectId ? '▶ ' : '  '}<span>{p.name}</span>
+                </span>
+                {typeof p.open === 'number' && (
+                  <span className="shrink-0" title={`${p.open} open tickets`} style={muted}>{p.open}</span>
+                )}
               </button>
             ))}
           </div>
@@ -180,21 +202,22 @@ export default function ProjectSidebar({
             type="button"
             tabIndex={-1}
             onClick={() => { setMode('projects'); focusBox() }}
-            className="text-left mb-1"
+            className="text-left mb-1 shrink-0"
             style={muted}
           >
             ◂ PROJECTS
           </button>
-          <p className="font-bold truncate" style={{ color: 'var(--ka-accent-lt)' }}>{current?.name ?? projectId}</p>
-          <p className="font-bold my-1" style={muted}>SPRINTS</p>
-          <div className="flex flex-col gap-0.5">
+          <p className="font-bold truncate shrink-0" style={{ color: 'var(--ka-accent-lt)' }}>{current?.name ?? projectId}</p>
+          <p className="font-bold my-1 shrink-0" style={muted}>SPRINTS</p>
+          <div data-testid="sidebar-rows" className={ROWS}>
             {sprintRows.map((r, i) => (
               <button
                 key={r.filter.kind === 'sprint' ? `s${r.filter.id}` : r.filter.kind}
+                ref={i === sprintCursor ? currentRef : undefined}
                 type="button"
                 tabIndex={-1}
-                onClick={() => { setSprintCursor(i); onSelectSprint(r.filter); focusBox() }}
-                className="w-full text-left px-2 py-1 rounded truncate"
+                onClick={() => { onSelectSprint(r.filter); focusBox() }}
+                className="w-full text-left px-2 py-1 rounded truncate shrink-0"
                 style={rowStyle(i === sprintCursor)}
               >
                 {i === sprintCursor ? '▶ ' : '  '}
@@ -210,7 +233,7 @@ export default function ProjectSidebar({
             ))}
           </div>
           {creating && (
-            <form onSubmit={submitSprint} className="mt-2">
+            <form onSubmit={submitSprint} className="mt-2 shrink-0">
               <label className="block mb-1" style={muted} htmlFor="new-sprint-name">New sprint</label>
               <input
                 id="new-sprint-name"
@@ -229,20 +252,20 @@ export default function ProjectSidebar({
       )}
 
       {current && (
-        <div className="mt-3">
+        <div className="mt-3 shrink-0" data-testid="board-summary">
           <p className="font-bold" style={muted}>BOARD</p>
           {BOARD.map(b => (
             <div key={b.status} className="flex justify-between pl-2">
               <span style={{ color: b.color }}>{b.label}</span>
-              <span>{current.counts?.[b.status] ?? 0}</span>
+              <span>{counts?.[b.status] ?? 0}</span>
             </div>
           ))}
         </div>
       )}
 
-      <p className="mt-3" style={muted}>{mode === 'projects' ? '↵ sprints' : 'n new · esc back'}</p>
+      <p className="mt-3 shrink-0" style={muted}>{mode === 'projects' ? '↵ sprints' : 'n new · esc back'}</p>
 
-      <div className="mt-auto pt-3">
+      <div className="mt-auto pt-3 shrink-0">
         <button
           type="button"
           tabIndex={-1}

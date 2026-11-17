@@ -120,6 +120,13 @@ ka artifacts attach DM-016 "$DIR/files/gradient.png" --note "A generated gradien
 ka artifacts attach DM-016 "$DIR/files/tone.wav" --note "A one-second tone"
 ka artifacts attach DM-016 "$DIR/files/run.log" --note "Demo log"
 
+# Unfiled files: a swept scratch folder (the sweep skips files changed in the
+# last two seconds, so they are dated a minute back).
+mkdir -p "$DIR/scratch"
+for n in 1 2 3 4 5 6; do echo "scratch output $n" > "$DIR/scratch/notes-$n.txt"; done
+touch -d '1 minute ago' "$DIR"/scratch/*
+ka artifacts sweep --dir "$DIR/scratch" --project DM
+
 setsid "$BIN" serve --addr "127.0.0.1:$PORT" >"$DIR/serve.log" 2>&1 &
 echo $! > "$DIR/serve.pid"
 for _ in $(seq 1 50); do

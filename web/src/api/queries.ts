@@ -19,6 +19,14 @@ export const keys = {
   sprints: (projectId?: string) => ['sprints', projectId] as const,
 }
 
+// A ticket change also changes its project's counts (BOARD, open tickets).
+function refreshTickets(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ['tasks'] }),
+    qc.invalidateQueries({ queryKey: keys.projects() }),
+  ])
+}
+
 export function useProjects() {
   return useQuery({ queryKey: keys.projects(), queryFn: api.listProjects })
 }
@@ -59,7 +67,7 @@ export function useCreateTask() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: CreateTaskInput) => api.createTask(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['tasks'] }),
+    onSuccess: () => refreshTickets(qc),
   })
 }
 
@@ -67,7 +75,7 @@ export function useUpdateTask() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateTaskInput }) => api.updateTask(id, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['tasks'] }),
+    onSuccess: () => refreshTickets(qc),
   })
 }
 
@@ -95,7 +103,7 @@ export function useMoveTask() {
     onError: (_err, _vars, ctx) => {
       ctx?.previous.forEach(([key, data]) => qc.setQueryData(key, data))
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: ['tasks'] }),
+    onSettled: () => refreshTickets(qc),
   })
 }
 
@@ -110,7 +118,10 @@ export function useDeleteTask() {
       qc.setQueriesData({ queryKey: ['tasks'] }, (old: unknown) =>
         Array.isArray(old) ? old.filter(t => !(t && t.id === id)) : old,
       )
-      return qc.invalidateQueries({ queryKey: ['tasks'], predicate: q => q.queryKey[1] !== id })
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: ['tasks'], predicate: q => q.queryKey[1] !== id }),
+        qc.invalidateQueries({ queryKey: keys.projects() }),
+      ])
     },
   })
 }

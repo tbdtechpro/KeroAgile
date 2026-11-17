@@ -7,6 +7,9 @@ import type { Task } from './types'
 vi.mock('./client', () => ({
   api: {
     moveTask: vi.fn(),
+    createTask: vi.fn(),
+    updateTask: vi.fn(),
+    deleteTask: vi.fn(),
     addBlocker: vi.fn(),
     removeBlocker: vi.fn(),
     listTasks: vi.fn(),
@@ -15,7 +18,7 @@ vi.mock('./client', () => ({
 }))
 
 import { api } from './client'
-import { useMoveTask, useAddBlocker, useTasks, useTask } from './queries'
+import { useMoveTask, useAddBlocker, useTasks, useTask, useCreateTask, useUpdateTask, useDeleteTask } from './queries'
 
 const mocked = vi.mocked(api)
 const task = (id: string, status: Task['status']) => ({ id, project_id: 'DM', status, title: id }) as Task
@@ -67,6 +70,25 @@ describe('blocker changes', () => {
     const { result } = renderHook(() => useAddBlocker(), { wrapper })
     await act(async () => { await result.current.mutateAsync({ taskId: 'DM-001', blockerId: 'DM-002' }) })
     expect(qc.getQueryState(['tasks', { project_id: 'DM' }])!.isInvalidated).toBe(true)
+  })
+})
+
+describe('ticket changes refresh the projects (their BOARD counts)', () => {
+  test.each([
+    ['move', () => useMoveTask(), { id: 'DM-001', status: 'done' }],
+    ['create', () => useCreateTask(), { title: 'x', project_id: 'DM' }],
+    ['update', () => useUpdateTask(), { id: 'DM-001', input: { title: 'x' } }],
+    ['delete', () => useDeleteTask(), 'DM-001'],
+  ] as const)('%s invalidates the project list', async (_name, hook, vars) => {
+    const { qc, wrapper } = setup()
+    qc.setQueryData(['projects'], [])
+    mocked.moveTask.mockResolvedValue(task('DM-001', 'done'))
+    mocked.createTask.mockResolvedValue(task('DM-002', 'backlog'))
+    mocked.updateTask.mockResolvedValue(task('DM-001', 'todo'))
+    mocked.deleteTask.mockResolvedValue(undefined)
+    const { result } = renderHook(hook as () => { mutateAsync: (v: unknown) => Promise<unknown> }, { wrapper })
+    await act(async () => { await result.current.mutateAsync(vars) })
+    await waitFor(() => expect(qc.getQueryState(['projects'])!.isInvalidated).toBe(true))
   })
 })
 

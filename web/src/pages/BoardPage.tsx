@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useProjects, useTasks, useSprints } from '../api/queries'
-import type { SprintSummary, Task } from '../api/types'
+import type { SprintSummary, Status, Task } from '../api/types'
 import { useToast } from '../hooks/useToast'
 import { useRoute } from '../hooks/useRoute'
 import { useBoardKeys } from '../hooks/useBoardKeys'
@@ -104,6 +104,14 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
   const { data: sprints = [] } = useSprints(projectId ?? undefined)
   const tasks = useMemo(() => tasksQ.data ?? [], [tasksQ.data])
   const me = getCurrentUserId()
+  // The sidebar's BOARD counts, from the same tickets the board shows (the
+  // project list's counts are only as fresh as its last load).
+  const boardCounts = useMemo(() => {
+    if (!tasksQ.data) return null
+    const c: Record<Status, number> = { backlog: 0, todo: 0, in_progress: 0, review: 0, done: 0 }
+    for (const t of tasksQ.data) c[t.status] = (c[t.status] ?? 0) + 1
+    return c
+  }, [tasksQ.data])
 
   // Undo whatever keeps ticket `id` off the board (collapsed Done, the /
   // filter, the sprint filter), so the selection is always a row on show.
@@ -274,6 +282,7 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
             onSelectSprint={selectSprint}
             focused={focus === 'sidebar'}
             onToast={pushToast}
+            boardCounts={boardCounts}
           />
         </section>
         <section aria-label="Board" className="shrink-0 h-[60vh] md:h-auto md:w-[380px]" onFocus={() => setFocus('board')}>

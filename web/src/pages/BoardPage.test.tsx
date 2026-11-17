@@ -519,11 +519,60 @@ describe('BoardPage keys', () => {
     expect(detail.style.borderColor).toBe('var(--ka-accent)')
   })
 
-  test('Enter on the board moves focus to the ticket', async () => {
+  test("Tab from the page itself is the browser's: panels are not cycled", async () => {
     setup('/p/DM')
     await screen.findByText('Write the guide')
+    document.body.focus()
+    for (const shiftKey of [false, true]) {
+      const ev = createEvent.keyDown(document.body, { key: 'Tab', shiftKey })
+      fireEvent(document.body, ev)
+      expect(ev.defaultPrevented).toBe(false)
+      expect(document.activeElement).toBe(document.body)
+    }
+  })
+
+  test('Tab from a control inside a panel is the browser\'s', async () => {
+    setup('/p/DM/DM-002')
+    const detail = await screen.findByTestId('detail-panel')
+    const copy = await within(detail).findByRole('button', { name: 'Copy DM-002' })
+    copy.focus()
+    const ev = createEvent.keyDown(copy, { key: 'Tab' })
+    fireEvent(copy, ev)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(copy)
+  })
+
+  test('Enter on the detail container goes to its first control; Escape comes back out', async () => {
+    setup('/p/DM/DM-002')
+    const detail = await screen.findByTestId('detail-panel')
+    const copy = await within(detail).findByRole('button', { name: 'Copy DM-002' })
+    detail.focus()
+    press('Enter', detail)
+    expect(document.activeElement).toBe(copy)
+    press('Escape', copy)
+    expect(document.activeElement).toBe(detail)
+  })
+
+  test('Enter on the board container goes to its first control; Escape from the New button comes back out', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    board().focus()
     press('Enter')
-    expect(document.activeElement).toBe(screen.getByTestId('detail-panel'))
+    expect(document.activeElement).toBe(screen.getByLabelText('Filter tickets'))
+    const newButton = within(board()).getByRole('button', { name: '+ New' })
+    newButton.focus()
+    press('Escape', newButton)
+    expect(document.activeElement).toBe(board())
+  })
+
+  test('Enter on a button inside a panel presses it, as the browser does', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    const newButton = within(board()).getByRole('button', { name: '+ New' })
+    newButton.focus()
+    const ev = createEvent.keyDown(newButton, { key: 'Enter' })
+    fireEvent(newButton, ev)
+    expect(ev.defaultPrevented).toBe(false)
   })
 
   test('n opens the new-ticket form, and keys typed there stay in the form', async () => {

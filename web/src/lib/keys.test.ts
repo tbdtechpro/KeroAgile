@@ -26,10 +26,14 @@ describe('keyAction', () => {
     expect(keyAction(press(key), 'board')).toBe(action)
   })
 
-  test('Tab and Shift+Tab move between panels from a panel or the page', () => {
+  test('Tab and Shift+Tab move between panels from a panel container', () => {
     expect(keyAction({ key: 'Tab', shiftKey: false, target: panelBox() }, 'board')).toBe('focusNext')
     expect(keyAction({ key: 'Tab', shiftKey: true, target: panelBox() }, 'board')).toBe('focusPrev')
-    expect(keyAction({ key: 'Tab', shiftKey: false, target: document.body }, 'board')).toBe('focusNext')
+  })
+
+  test("Tab from the page itself is the browser's (it reaches the header and every control)", () => {
+    expect(keyAction({ key: 'Tab', shiftKey: false, target: document.body }, 'board')).toBeNull()
+    expect(keyAction({ key: 'Tab', shiftKey: true, target: document.body }, 'detail')).toBeNull()
   })
 
   test("Tab from a button inside a panel is the browser's", () => {
@@ -73,9 +77,13 @@ describe('keyAction', () => {
     expect(keyAction(press('m'), 'sidebar')).toBe('moveNext')
   })
 
-  test('ticket keys work from the detail panel; Enter does nothing there', () => {
+  test('ticket keys work from the detail panel; Enter on its container goes in', () => {
     expect(keyAction(press('e'), 'detail')).toBe('edit')
-    expect(keyAction(press('Enter'), 'detail')).toBeNull()
+    expect(keyAction(press('Enter'), 'detail')).toBe('open')
+  })
+
+  test('Enter from the page itself does nothing', () => {
+    expect(keyAction(press('Enter', document.body), 'board')).toBeNull()
   })
 
   test('other keys do nothing', () => {

@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Task } from '../api/types'
 import { keys, useDeleteTask, useMoveTask, useUpdateTask } from '../api/queries'
-import { isTextField, keyAction, nextStatus, panelOf, prevStatus, PANELS, type Action, type Panel } from '../lib/keys'
+import { firstControl, isTextField, keyAction, nextStatus, panelOf, prevStatus, PANELS, type Action, type Panel } from '../lib/keys'
 import { copyMessage, copyText } from '../lib/copy'
 
 type ToastType = 'success' | 'error' | 'info'
@@ -102,19 +102,27 @@ export function useBoardKeys(b: BoardKeysInput): { prompt: string | null; help: 
         focusPanel(PANELS[(PANELS.indexOf(panel) + step) % PANELS.length])
         return true
       }
-      case 'open':
-        focusPanel('detail')
-        return true
-      case 'back':
+      case 'open': {
+        // Only from the container itself (keyAction): into its first control.
+        const box = panelBox(panel)
+        const first = box && firstControl(box)
+        first?.focus()
+        return !!first
+      }
+      case 'back': {
         if (isTextField(target)) {
           ;(target as HTMLElement).blur()
           focusPanel(panelOf(target) ?? b.focus)
           return true
         }
+        // From a control inside the board or the ticket, back out to the panel.
+        const inside = target instanceof HTMLElement && !target.hasAttribute('data-panel') ? panelOf(target) : null
+        if (inside === 'board' || inside === 'detail') { focusPanel(inside); return true }
         // As in the terminal UI, esc on the board clears a filter left in place.
         if (panel === 'board' && b.filter) { b.setFilter(''); return true }
         if (panel === 'detail') { focusPanel('board'); return true }
         return false
+      }
       case 'new':
         b.newTicket()
         return true

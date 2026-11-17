@@ -48,27 +48,38 @@ export function panelOf(target: EventTarget | null): Panel | null {
   return p === 'sidebar' || p === 'board' || p === 'detail' ? p : null
 }
 
-// Tab is taken over only from a panel itself or the page: inside a panel
-// (buttons, links) and inside forms it moves focus as the browser does.
-function onPanelOrPage(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return true
-  return target === document.body || target === document.documentElement || target.hasAttribute('data-panel')
+// Tab and Enter are taken over only on a panel container itself. From the
+// page and from any control inside a panel, Tab moves focus as the browser
+// does, so the header, the ticket's controls and every form stay in reach.
+function onPanel(target: EventTarget | null): boolean {
+  return target instanceof Element && target.hasAttribute('data-panel')
+}
+
+const TABBABLE = 'a[href], button, input, select, textarea, summary, [tabindex]'
+
+/** The first control inside `box` that Tab would reach, if any. */
+export function firstControl(box: HTMLElement): HTMLElement | null {
+  for (const el of box.querySelectorAll<HTMLElement>(TABBABLE)) {
+    if (el !== box && el.tabIndex >= 0 && !el.hasAttribute('disabled')) return el
+  }
+  return null
 }
 
 /**
  * What a key press means on the board page, or null when it is not a board
  * key: typed in a field (except Escape, which leaves the field), held with
- * Ctrl, Cmd or Alt (browser shortcuts), Enter on a button (presses it), or a
- * key the focused panel handles itself (the sidebar's list keys).
+ * Ctrl, Cmd or Alt (browser shortcuts), Tab or Enter anywhere but on a panel
+ * container (the browser's), or a key the focused panel handles itself (the
+ * sidebar's list keys).
  */
 export function keyAction(e: KeyLike, panel: Panel): Action | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null
   if (isTextField(e.target)) return e.key === 'Escape' ? 'back' : null
-  if (e.key === 'Tab') return onPanelOrPage(e.target) ? (e.shiftKey ? 'focusPrev' : 'focusNext') : null
-  if (e.key === 'Enter' && e.target instanceof Element && e.target.closest(PRESSABLE)) return null
+  if (e.key === 'Tab') return onPanel(e.target) ? (e.shiftKey ? 'focusPrev' : 'focusNext') : null
+  // Enter goes into a panel from its container; on a button it presses it.
+  if (e.key === 'Enter' && (!onPanel(e.target) || (e.target as Element).closest(PRESSABLE))) return null
   const action = KEY_MAP[e.key] ?? null
   if (panel === 'sidebar' && (action === 'next' || action === 'prev' || action === 'open')) return null
-  if (panel === 'detail' && action === 'open') return null
   return action
 }
 
@@ -88,9 +99,9 @@ export function prevStatus(s: Status): Status {
 export const KEY_HELP: { keys: string; does: string }[] = [
   { keys: 'j / ↓', does: 'next ticket (in the sidebar: next project or sprint)' },
   { keys: 'k / ↑', does: 'previous ticket (in the sidebar: previous project or sprint)' },
-  { keys: 'tab / shift+tab', does: 'next / previous panel' },
-  { keys: 'enter', does: 'go to the ticket (in the sidebar: the project’s sprints)' },
-  { keys: 'esc', does: 'leave a text box; clear the filter; back to the projects' },
+  { keys: 'tab / shift+tab', does: 'next / previous panel, from a panel (elsewhere Tab moves as usual)' },
+  { keys: 'enter', does: 'go into the panel, to its first control (in the sidebar: the project’s sprints)' },
+  { keys: 'esc', does: 'back out to the panel from a box or control; clear the filter; back to the projects' },
   { keys: 'n', does: 'new ticket (in the sprint list: new sprint)' },
   { keys: 'e', does: 'edit the ticket' },
   { keys: 'a', does: 'add a note' },

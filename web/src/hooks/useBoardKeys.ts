@@ -1,0 +1,214 @@
+import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import type { Task } from '../api/types'
+import { keys, useDeleteTask, useMoveTask, useUpdateTask } from '../api/queries'
+import { isTextField, keyAction, nextStatus, panelOf, prevStatus, PANELS, type Action, type Panel } from '../lib/keys'
+import { copyMessage, copyText } from '../lib/copy'
+
+type ToastType = 'success' | 'error' | 'info'
+
+export type BoardKeysInput = {
+  /** False while a form is open: the form owns the keys. */
+  enabled: boolean
+  /** Holds the panels, each marked `data-panel`. */
+  root: RefObject<HTMLElement | null>
+  /** The panel last focused, for keys that arrive from the page itself. */
+  focus: Panel
+  /** The rows on the board, top to bottom. */
+  ids: string[]
+  selected: Task | null
+  /** The sprint `s` adds to (the one chosen in the sidebar). */
+  sprint: { id: number; name: string } | null
+  filter: string
+  select: (id: string) => void
+  newTicket: () => void
+  edit: (task: Task) => void
+  toggleDone: () => void
+  setFilter: (q: string) => void
+  /** Reload, showing all tickets; the chosen sprint is kept. */
+  refresh: () => void
+  toast: (msg: string, type: ToastType) => void
+}
+
+// Keys pressed on their own while the delete question is up; they neither
+// answer nor cancel it (Shift is held for "Y").
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph'])
+
+function message(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+/**
+ * The terminal UI's keys on the board page: one window-level handler. A
+ * panel that handles a key itself (the sidebar's list keys) calls
+ * preventDefault and the key goes no further. Keys typed in a field, or held
+ * with Ctrl, Cmd or Alt, are not board keys, and nothing here runs while a
+ * form or dialog is open.
+ *
+ * `d` asks in the status bar (`prompt`); the next key answers: `y` deletes,
+ * anything else cancels.
+ */
+export function useBoardKeys(b: BoardKeysInput): { prompt: string | null; help: boolean; closeHelp: () => void } {
+  const qc = useQueryClient()
+  const moveTask = useMoveTask()
+  const updateTask = useUpdateTask()
+  const deleteTask = useDeleteTask()
+  const [pending, setPending] = useState<{ id: string; title: string } | null>(null)
+  const [help, setHelp] = useState(false)
+  // The question belongs to its ticket: choosing another drops it.
+  const asking = pending && pending.id === b.selected?.id ? pending : null
+
+  function panelBox(p: Panel): HTMLElement | null {
+    return b.root.current?.querySelector<HTMLElement>(`[data-panel="${p}"]`) ?? null
+  }
+  const focusPanel = (p: Panel) => panelBox(p)?.focus()
+
+  function remove(id: string) {
+    deleteTask.mutate(id, {
+      onSuccess: () => b.toast(`Deleted ${id}`, 'success'),
+      onError: e => b.toast(`Could not delete ${id}: ${message(e)}`, 'error'),
+    })
+  }
+
+  function setSprint(id: string, sprintId: number | null, done: string) {
+    updateTask.mutate(
+      { id, input: { sprint_id: sprintId } },
+      {
+        onSuccess: () => b.toast(done, 'success'),
+        onError: e => b.toast(`Could not change the sprint of ${id}: ${message(e)}`, 'error'),
+      },
+    )
+  }
+
+  // Carries out a key; true when it did something (the key is then used up).
+  function run(action: Action, panel: Panel, target: EventTarget | null): boolean {
+    const sel = b.selected
+    switch (action) {
+      case 'next':
+      case 'prev': {
+        if (panel === 'detail') {
+          panelBox('detail')?.querySelector<HTMLElement>('[data-scroll]')?.scrollBy?.({ top: action === 'next' ? 48 : -48 })
+          return true
+        }
+        if (b.ids.length === 0) return true
+        const at = sel ? b.ids.indexOf(sel.id) : -1
+        const to = action === 'next' ? Math.min(at + 1, b.ids.length - 1) : Math.max(at - 1, 0)
+        if (b.ids[to] !== sel?.id) b.select(b.ids[to])
+        return true
+      }
+      case 'focusNext':
+      case 'focusPrev': {
+        const step = action === 'focusNext' ? 1 : PANELS.length - 1
+        focusPanel(PANELS[(PANELS.indexOf(panel) + step) % PANELS.length])
+        return true
+      }
+      case 'open':
+        focusPanel('detail')
+        return true
+      case 'back':
+        if (isTextField(target)) {
+          ;(target as HTMLElement).blur()
+          focusPanel(panelOf(target) ?? b.focus)
+          return true
+        }
+        // As in the terminal UI, esc on the board clears a filter left in place.
+        if (panel === 'board' && b.filter) { b.setFilter(''); return true }
+        if (panel === 'detail') { focusPanel('board'); return true }
+        return false
+      case 'new':
+        b.newTicket()
+        return true
+      case 'filter': {
+        const box = b.root.current?.querySelector<HTMLElement>('#board-filter')
+        box?.focus()
+        return !!box
+      }
+      case 'toggleDone':
+        b.toggleDone()
+        return true
+      case 'refresh':
+        b.refresh()
+        return true
+      case 'help':
+        setHelp(true)
+        return true
+    }
+    // The rest act on the selected ticket, from any panel.
+    if (!sel) return false
+    switch (action) {
+      case 'edit':
+        // The full copy (with blocker titles) when it has been read.
+        b.edit(qc.getQueryData<Task>(keys.task(sel.id)) ?? sel)
+        return true
+      case 'note': {
+        const box = document.getElementById('note-box')
+        box?.focus()
+        return !!box
+      }
+      case 'moveNext':
+      case 'movePrev': {
+        const to = action === 'moveNext' ? nextStatus(sel.status) : prevStatus(sel.status)
+        if (to !== sel.status) {
+          moveTask.mutate({ id: sel.id, status: to }, { onError: e => b.toast(`Could not move ${sel.id}: ${message(e)}`, 'error') })
+        }
+        return true
+      }
+      case 'delete':
+        setPending({ id: sel.id, title: sel.title })
+        return true
+      case 'sprintAdd':
+        if (!b.sprint) b.toast('choose a sprint first (enter on a project)', 'info')
+        else if (sel.sprint_id === b.sprint.id) b.toast(`${sel.id} is already in ${b.sprint.name}`, 'info')
+        else setSprint(sel.id, b.sprint.id, `Added ${sel.id} to ${b.sprint.name}`)
+        return true
+      case 'sprintRemove':
+        if (sel.sprint_id == null) b.toast(`${sel.id} is in no sprint`, 'info')
+        else setSprint(sel.id, null, `Took ${sel.id} out of its sprint`)
+        return true
+      case 'copy': {
+        const id = sel.id
+        void copyText(id).then(r => b.toast(...copyMessage(id, r)))
+        return true
+      }
+    }
+    return false
+  }
+
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.defaultPrevented || !b.enabled) return
+    // A form or dialog (the edit form, the key list, the sign-in overlay) owns the keys.
+    if (document.querySelector('[aria-modal="true"]')) return
+
+    if (asking) {
+      if (MODIFIERS.has(e.key)) return
+      setPending(null)
+      const typing = isTextField(e.target)
+      const chord = e.ctrlKey || e.metaKey || e.altKey
+      if (!typing && !chord && (e.key === 'y' || e.key === 'Y')) remove(asking.id)
+      else b.toast('delete cancelled', 'info')
+      // As in the terminal UI the answer is used up, unless it was typed in a
+      // field or is a browser shortcut.
+      if (!typing && !chord) e.preventDefault()
+      return
+    }
+
+    const panel = panelOf(e.target) ?? b.focus
+    const action = keyAction(e, panel)
+    if (action && run(action, panel, e.target)) e.preventDefault()
+  })
+
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => onKey(e)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
+
+  return {
+    prompt: asking ? `Delete ${asking.id} '${asking.title}'? y/n` : null,
+    help,
+    closeHelp: () => {
+      setHelp(false)
+      focusPanel(b.focus)
+    },
+  }
+}

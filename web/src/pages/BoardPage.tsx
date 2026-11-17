@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useProjects, useTasks, useSprints } from '../api/queries'
 import type { SprintSummary, Task } from '../api/types'
 import { useToast } from '../hooks/useToast'
 import { useRoute } from '../hooks/useRoute'
+import { useBoardKeys } from '../hooks/useBoardKeys'
 import { getCurrentUserId } from '../api/client'
-import { groupTasks, revealOptions, visibleIds } from '../lib/board'
+import { groupTasks, neighbourOf, revealOptions, visibleIds } from '../lib/board'
+import type { Panel } from '../lib/keys'
 import { sortAndFilterProjects, type SprintFilter } from '../lib/projects'
 import { tint } from '../lib/colour'
 import AppHeader from '../components/AppHeader'
@@ -14,10 +17,10 @@ import StatusBar from '../components/StatusBar'
 import TaskModal from '../components/TaskModal'
 import TaskDetail from '../components/TaskDetail'
 import ErrorBoundary, { LoadError } from '../components/ErrorBoundary'
+import KeyHelp from '../components/KeyHelp'
 import { SyncStatus } from '../components/SyncStatus'
 import { FrozenProjectBanner } from '../components/FrozenProjectBanner'
 
-type Panel = 'sidebar' | 'board' | 'detail'
 type ModalState = { open: false } | { open: true; task?: Task }
 
 // What narrows the board, kept per project: switching project (by the
@@ -65,6 +68,9 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
   const [focus, setFocus] = useState<Panel>('board')
   const [modal, setModal] = useState<ModalState>({ open: false })
   const [revealedKey, setRevealedKey] = useState<string | null>(null)
+  const [lastOn, setLastOn] = useState<{ id: string; ids: string[]; key: string } | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const qc = useQueryClient()
   const { toasts, push: pushToast, dismiss } = useToast()
 
   const tasksQ = useTasks({ project_id: projectId ?? undefined })
@@ -97,11 +103,21 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
     [tasks, doneExpanded, scope.filter, scope.sprint, me],
   )
 
-  // The ticket named in the URL when it is a row on show; otherwise the first
-  // row, as the terminal UI's cursor starts on the first row.
+  // The ticket named in the URL when it is a row on show. When a refresh, a
+  // move or a filter takes it off the board, its neighbour (the URL follows);
+  // otherwise the first row, as the terminal UI's cursor starts there.
   const ids = visibleIds(sections)
-  const selectedId = route.ticketId && ids.includes(route.ticketId) ? route.ticketId : ids[0] ?? null
+  const idsKey = ids.join(' ')
+  const want = route.ticketId
+  const wantOn = !!want && ids.includes(want)
+  if (wantOn && (lastOn?.id !== want || lastOn.key !== idsKey)) setLastOn({ id: want, ids, key: idsKey })
+  const standIn = want && !wantOn && lastOn?.id === want ? neighbourOf(ids, want, lastOn.ids) : null
+  const selectedId = wantOn ? want : standIn ?? ids[0] ?? null
   const selected = tasks.find(t => t.id === selectedId) ?? null
+
+  useEffect(() => {
+    if (standIn) navigate({ projectId, ticketId: standIn }, { replace: true })
+  }, [standIn, projectId, navigate])
 
   function selectProject(id: string) {
     if (id !== projectId) navigate({ projectId: id, ticketId: null })
@@ -123,6 +139,29 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
   function selectSprint(f: SprintFilter) {
     updateScope({ sprint: f, chosenSprintId: f.kind === 'sprint' ? f.id : scope.chosenSprintId })
   }
+
+  const chosen = scope.chosenSprintId
+  const boardKeys = useBoardKeys({
+    enabled: !modal.open,
+    root: rootRef,
+    focus,
+    ids,
+    selected,
+    sprint: chosen === null ? null : { id: chosen, name: sprints.find(s => s.sprint.id === chosen)?.sprint.name ?? `sprint ${chosen}` },
+    filter: scope.filter,
+    select: selectTicket,
+    newTicket: () => setModal({ open: true }),
+    edit: t => setModal({ open: true, task: t }),
+    toggleDone: () => setDoneExpanded(v => !v),
+    setFilter: filter => updateScope({ filter }),
+    // As in the terminal UI: reload the whole board, keeping the chosen
+    // sprint, so tickets outside it can be added with s.
+    refresh: () => {
+      updateScope({ sprint: ALL })
+      for (const key of ['tasks', 'projects', 'sprints']) qc.invalidateQueries({ queryKey: [key] })
+    },
+    toast: pushToast,
+  })
 
   let body: ReactNode
   if (projectsQ.isError) {
@@ -182,7 +221,9 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
         <section
           aria-label="Ticket"
           data-testid="detail-panel"
-          className="shrink-0 min-h-[60vh] md:shrink md:min-h-0 md:flex-1 min-w-0 rounded border overflow-hidden"
+          data-panel="detail"
+          tabIndex={0}
+          className="shrink-0 min-h-[60vh] md:shrink md:min-h-0 md:flex-1 min-w-0 rounded border overflow-hidden outline-none"
           style={{ borderColor: focus === 'detail' ? 'var(--ka-accent)' : tint('var(--ka-muted)', 40) }}
           onFocus={() => setFocus('detail')}
         >
@@ -207,10 +248,10 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
   }
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
+    <div ref={rootRef} className="flex flex-col flex-1 min-h-0">
       <AppHeader title={project?.name}>{nav}</AppHeader>
       {body}
-      <StatusBar message={toasts[toasts.length - 1] ?? null} onDismiss={dismiss}>
+      <StatusBar message={toasts[toasts.length - 1] ?? null} onDismiss={dismiss} prompt={boardKeys.prompt}>
         <SyncStatus />
       </StatusBar>
       {modal.open && projectId && (
@@ -222,6 +263,7 @@ export default function BoardPage({ nav }: { nav?: ReactNode }) {
           onSuccess={msg => pushToast(msg, 'success')}
         />
       )}
+      {boardKeys.help && <KeyHelp onClose={boardKeys.closeHelp} />}
     </div>
   )
 }

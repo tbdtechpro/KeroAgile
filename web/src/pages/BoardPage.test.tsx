@@ -1,6 +1,6 @@
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, createEvent, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import type { Project, SprintSummary, Status, Task } from '../api/types'
 
@@ -25,6 +25,9 @@ vi.mock('../api/client', () => ({
     listArtifacts: vi.fn(),
     listUsers: vi.fn(),
     getSyncStatus: vi.fn(),
+    moveTask: vi.fn(),
+    deleteTask: vi.fn(),
+    updateTask: vi.fn(),
   },
   getCurrentUserId: () => 'demo',
 }))
@@ -210,10 +213,10 @@ describe('BoardPage', () => {
     expect(within(board).getByText(/Sharing of this project has been revoked/)).toBeInTheDocument()
   })
 
-  test('the status bar shows the key hints', async () => {
+  test('the status bar shows the TUI-style key hints', async () => {
     setup('/p/DM')
     await screen.findByText('Write the guide')
-    expect(screen.getByText(/j\/k next\/prev · m move/)).toBeInTheDocument()
+    expect(within(screen.getByTestId('status-bar')).getByText(/\[n\]ew\s+\[e\]dit\s+\[m\]ove/)).toBeInTheDocument()
   })
 
   describe('a ticket that is not on show is revealed', () => {
@@ -296,5 +299,292 @@ describe('BoardPage', () => {
     await waitFor(() => expect(within(detail).getByText('Wire the menu')).toBeInTheDocument())
     expect(within(detail).queryByText('cannot show this ticket')).not.toBeInTheDocument()
     quiet.mockRestore()
+  })
+})
+
+describe('BoardPage keys', () => {
+  const board = () => screen.getByTestId('board-list')
+  const press = (key: string, target: Element = board(), init: object = {}) =>
+    fireEvent.keyDown(target, { key, shiftKey: key.length === 1 && key !== key.toLowerCase(), ...init })
+  const status = () => screen.getByTestId('status-bar')
+  const noteBox = async () => {
+    await waitFor(() => expect(document.getElementById('note-box')).not.toBeNull())
+    return document.getElementById('note-box')!
+  }
+
+  beforeEach(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    mocked.moveTask.mockImplementation(async (id, s) => ({ ...tasks.find(x => x.id === id)!, status: s as Status }))
+    mocked.updateTask.mockImplementation(async (id, input) => ({ ...tasks.find(x => x.id === id)!, ...(input as Partial<Task>) }))
+    mocked.deleteTask.mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    document.getElementById('ka-copy-field')?.remove()
+  })
+
+  test('j and k (and the arrows) walk the rows, stopping at the ends, replacing the URL', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    expect(selectedId()).toBe('DM-003')
+    press('k')
+    expect(selectedId()).toBe('DM-003')
+    press('j')
+    expect(selectedId()).toBe('DM-002')
+    press('ArrowDown')
+    press('j')
+    press('j')
+    expect(selectedId()).toBe('DM-004')
+    press('ArrowUp')
+    expect(selectedId()).toBe('DM-006')
+    expect(window.location.pathname).toBe('/p/DM/DM-006')
+  })
+
+  test('m on a ticket in review moves it to done', async () => {
+    mocked.listTasks.mockResolvedValue([...tasks, t('DM-009', 'review', 'Check the copy')])
+    setup('/p/DM/DM-009')
+    await waitFor(() => expect(selectedId()).toBe('DM-009'))
+    press('m')
+    await waitFor(() => expect(mocked.moveTask).toHaveBeenCalledWith('DM-009', 'done'))
+  })
+
+  test('m on a done ticket sends nothing; M moves it back to review', async () => {
+    setup('/p/DM/DM-005')
+    await waitFor(() => expect(selectedId()).toBe('DM-005'))
+    press('m')
+    expect(mocked.moveTask).not.toHaveBeenCalled()
+    press('M')
+    await waitFor(() => expect(mocked.moveTask).toHaveBeenCalledWith('DM-005', 'review'))
+  })
+
+  test('typing in the note box triggers no board keys', async () => {
+    setup('/p/DM/DM-002')
+    await waitFor(() => expect(selectedId()).toBe('DM-002'))
+    const box = await noteBox()
+    for (const key of ['d', 'm', 'n', 'j', 's', 'z']) press(key, box)
+    expect(within(status()).queryByText(/Delete DM-002/)).not.toBeInTheDocument()
+    expect(screen.queryByText('New Task')).not.toBeInTheDocument()
+    expect(mocked.moveTask).not.toHaveBeenCalled()
+    expect(mocked.updateTask).not.toHaveBeenCalled()
+    expect(selectedId()).toBe('DM-002')
+    expect(screen.getByText(collapsed)).toBeInTheDocument()
+  })
+
+  test('Escape in the note box leaves it', async () => {
+    setup('/p/DM/DM-002')
+    const box = await noteBox()
+    box.focus()
+    press('Escape', box)
+    expect(document.activeElement).not.toBe(box)
+  })
+
+  test('d asks in the status bar, naming the ticket; y deletes it and selects its neighbour', async () => {
+    setup('/p/DM/DM-002')
+    await waitFor(() => expect(selectedId()).toBe('DM-002'))
+    press('d')
+    expect(within(status()).getByText("Delete DM-002 'Write the guide'? y/n")).toBeInTheDocument()
+    expect(mocked.deleteTask).not.toHaveBeenCalled()
+    mocked.listTasks.mockResolvedValue(tasks.filter(x => x.id !== 'DM-002'))
+    press('y')
+    await waitFor(() => expect(mocked.deleteTask).toHaveBeenCalledWith('DM-002'))
+    await waitFor(() => expect(selectedId()).toBe('DM-006'))
+    expect(window.location.pathname).toBe('/p/DM/DM-006')
+    expect(within(status()).queryByText(/\? y\/n/)).not.toBeInTheDocument()
+  })
+
+  test('any other key cancels the delete and does nothing else', async () => {
+    setup('/p/DM/DM-002')
+    await waitFor(() => expect(selectedId()).toBe('DM-002'))
+    press('d')
+    press('j')
+    expect(selectedId()).toBe('DM-002')
+    expect(within(status()).queryByText(/Delete DM-002/)).not.toBeInTheDocument()
+    expect(within(status()).getByText('delete cancelled')).toBeInTheDocument()
+    press('y')
+    expect(mocked.deleteTask).not.toHaveBeenCalled()
+  })
+
+  test('the delete question belongs to its ticket: choosing another drops it', async () => {
+    setup('/p/DM/DM-002')
+    await waitFor(() => expect(selectedId()).toBe('DM-002'))
+    press('d')
+    fireEvent.click(screen.getByText('Add the footer'))
+    expect(within(status()).queryByText(/Delete DM-002/)).not.toBeInTheDocument()
+    press('y')
+    expect(mocked.deleteTask).not.toHaveBeenCalled()
+  })
+
+  test('/ puts the cursor in the filter box; Escape leaves it, keeping the text; Escape again clears it', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    const box = screen.getByLabelText('Filter tickets')
+    const ev = press('/')
+    expect(ev).toBe(false) // handled: the "/" is not typed into the box
+    expect(document.activeElement).toBe(box)
+    fireEvent.change(box, { target: { value: 'menu' } })
+    press('Escape', box)
+    expect(document.activeElement).not.toBe(box)
+    expect(box).toHaveValue('menu')
+    expect(rowIds()).toEqual(['DM-003', 'DM-004'])
+    press('Escape')
+    expect(box).toHaveValue('')
+  })
+
+  test('c without a clipboard (plain http) selects the ID and says how to copy it', async () => {
+    setup('/p/DM/DM-002')
+    await waitFor(() => expect(selectedId()).toBe('DM-002'))
+    press('c')
+    expect(await within(status()).findByText('Selected DM-002 — press Ctrl+C')).toBeInTheDocument()
+    expect((document.getElementById('ka-copy-field') as HTMLInputElement).value).toBe('DM-002')
+  })
+
+  test('c with a clipboard copies the ID', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    setup('/p/DM/DM-002')
+    await waitFor(() => expect(selectedId()).toBe('DM-002'))
+    press('c')
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('DM-002'))
+    expect(await within(status()).findByText('Copied DM-002')).toBeInTheDocument()
+  })
+
+  test('the selected ticket vanishing from a refetch selects its neighbour', async () => {
+    const { qc } = setup('/p/DM/DM-002')
+    await waitFor(() => expect(selectedId()).toBe('DM-002'))
+    mocked.listTasks.mockResolvedValue(tasks.filter(x => x.id !== 'DM-002'))
+    await act(() => qc.refetchQueries({ queryKey: ['tasks'] }))
+    await waitFor(() => expect(selectedId()).toBe('DM-006'))
+    expect(window.location.pathname).toBe('/p/DM/DM-006')
+    expect(within(screen.getByTestId('detail-panel')).getByText('Add the footer')).toBeInTheDocument()
+  })
+
+  test('the last row vanishing selects the row before it', async () => {
+    const { qc } = setup('/p/DM/DM-004')
+    await waitFor(() => expect(selectedId()).toBe('DM-004'))
+    mocked.listTasks.mockResolvedValue(tasks.filter(x => x.id !== 'DM-004'))
+    await act(() => qc.refetchQueries({ queryKey: ['tasks'] }))
+    await waitFor(() => expect(selectedId()).toBe('DM-006'))
+  })
+
+  test('after choosing sprint 7, r shows the tickets outside it and s adds the selected one to sprint 7', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    fireEvent.keyDown(screen.getByTestId('project-sidebar'), { key: 'Enter' })
+    fireEvent.click(await screen.findByText('Sprint seven'))
+    await waitFor(() => expect(rowIds()).toEqual(['DM-006']))
+    const loads = mocked.listTasks.mock.calls.length
+
+    press('r')
+    await waitFor(() => expect(rowIds()).toEqual(['DM-003', 'DM-002', 'DM-006', 'DM-004']))
+    expect(screen.getByText('All tasks · chosen: Sprint seven')).toBeInTheDocument()
+    await waitFor(() => expect(mocked.listTasks.mock.calls.length).toBeGreaterThan(loads))
+
+    press('j')
+    expect(selectedId()).toBe('DM-002')
+    press('s')
+    await waitFor(() => expect(mocked.updateTask).toHaveBeenCalledWith('DM-002', { sprint_id: 7 }))
+    expect(await within(status()).findByText('Added DM-002 to Sprint seven')).toBeInTheDocument()
+  })
+
+  test('s without a chosen sprint says how to choose one', async () => {
+    setup('/p/DM/DM-002')
+    await waitFor(() => expect(selectedId()).toBe('DM-002'))
+    press('s')
+    expect(within(status()).getByText('choose a sprint first (enter on a project)')).toBeInTheDocument()
+    expect(mocked.updateTask).not.toHaveBeenCalled()
+  })
+
+  test('S takes the selected ticket out of its sprint', async () => {
+    setup('/p/DM/DM-006')
+    await waitFor(() => expect(selectedId()).toBe('DM-006'))
+    press('S')
+    await waitFor(() => expect(mocked.updateTask).toHaveBeenCalledWith('DM-006', { sprint_id: null }))
+  })
+
+  test('Tab and Shift+Tab move focus round the three panels', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    const sidebar = screen.getByTestId('project-sidebar')
+    const detail = screen.getByTestId('detail-panel')
+    press('Tab')
+    expect(document.activeElement).toBe(detail)
+    press('Tab', detail)
+    expect(document.activeElement).toBe(sidebar)
+    press('Tab', sidebar)
+    expect(document.activeElement).toBe(board())
+    press('Tab', board(), { shiftKey: true })
+    expect(document.activeElement).toBe(sidebar)
+    press('Tab', sidebar, { shiftKey: true })
+    expect(document.activeElement).toBe(detail)
+    expect(detail.style.borderColor).toBe('var(--ka-accent)')
+  })
+
+  test('Enter on the board moves focus to the ticket', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    press('Enter')
+    expect(document.activeElement).toBe(screen.getByTestId('detail-panel'))
+  })
+
+  test('n opens the new-ticket form, and keys typed there stay in the form', async () => {
+    setup('/p/DM/DM-002')
+    await waitFor(() => expect(selectedId()).toBe('DM-002'))
+    const ev = press('n')
+    expect(ev).toBe(false)
+    expect(screen.getByText('New Task')).toBeInTheDocument()
+    const title = screen.getByPlaceholderText('Title *')
+    press('d', title)
+    press('j', title)
+    expect(within(status()).queryByText(/Delete DM-002/)).not.toBeInTheDocument()
+    expect(selectedId()).toBe('DM-002')
+    press('Escape', title)
+    expect(screen.queryByText('New Task')).not.toBeInTheDocument()
+  })
+
+  test('e opens the edit form on the selected ticket', async () => {
+    setup('/p/DM/DM-002')
+    await waitFor(() => expect(selectedId()).toBe('DM-002'))
+    press('e')
+    expect(screen.getByText('Edit DM-002')).toBeInTheDocument()
+  })
+
+  test('a puts the cursor in the note box', async () => {
+    setup('/p/DM/DM-002')
+    const box = await noteBox()
+    const ev = press('a')
+    expect(ev).toBe(false) // the "a" is not typed into the box
+    expect(document.activeElement).toBe(box)
+  })
+
+  test('z shows and hides Done', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    press('z')
+    expect(screen.queryByText(collapsed)).not.toBeInTheDocument()
+    expect(rowIds()).toContain('DM-001')
+    press('z')
+    expect(screen.getByText(collapsed)).toBeInTheDocument()
+  })
+
+  test('? lists the keys; Escape closes the list', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    press('?')
+    const help = screen.getByRole('dialog', { name: 'Keys' })
+    expect(within(help).getByText('copy the ticket ID')).toBeInTheDocument()
+    press('d', help)
+    expect(within(status()).queryByText(/Delete/)).not.toBeInTheDocument()
+    press('Escape', help)
+    expect(screen.queryByRole('dialog', { name: 'Keys' })).not.toBeInTheDocument()
+  })
+
+  test('Ctrl+R and other browser shortcuts are left alone', async () => {
+    setup('/p/DM')
+    await screen.findByText('Write the guide')
+    const loads = mocked.listTasks.mock.calls.length
+    const ev = createEvent.keyDown(board(), { key: 'r', ctrlKey: true })
+    fireEvent(board(), ev)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(mocked.listTasks.mock.calls.length).toBe(loads)
   })
 })

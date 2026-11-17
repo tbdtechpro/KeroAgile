@@ -134,6 +134,7 @@ export default function ProjectSidebar({
     <div
       ref={boxRef}
       data-testid="project-sidebar"
+      data-panel="sidebar"
       tabIndex={0}
       onKeyDown={onKeyDown}
       className="flex flex-col h-full overflow-y-auto rounded border p-2 text-xs outline-none"

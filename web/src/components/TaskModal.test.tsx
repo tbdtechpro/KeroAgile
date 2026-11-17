@@ -55,6 +55,20 @@ beforeEach(() => {
 })
 
 describe('TaskModal editing a ticket', () => {
+  test('Escape from outside the form (the sign-in overlay above it) does not close it', () => {
+    const { onClose } = setup()
+    const overlay = document.createElement('div')
+    overlay.setAttribute('role', 'dialog')
+    const field = document.createElement('input')
+    overlay.appendChild(field)
+    document.body.appendChild(overlay)
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(onClose).not.toHaveBeenCalled()
+    overlay.remove()
+    fireEvent.keyDown(titleBox(), { key: 'Escape' })
+    expect(onClose).toHaveBeenCalled()
+  })
+
   test('editing only the title sends the title and the updated_at it opened with', async () => {
     const { onClose } = setup()
     fireEvent.change(titleBox(), { target: { value: 'Write the user guide' } })

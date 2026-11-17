@@ -160,6 +160,7 @@ export default function BoardList({
     <div
       ref={boxRef}
       data-testid="board-list"
+      data-panel="board"
       tabIndex={0}
       className="flex flex-col h-full min-h-0 rounded border text-xs outline-none"
       style={{
@@ -169,6 +170,7 @@ export default function BoardList({
     >
       <div className="flex items-center gap-2 p-2 shrink-0">
         <input
+          id="board-filter"
           value={filter}
           onChange={e => onFilter(e.target.value)}
           placeholder="/ filter"

@@ -75,12 +75,18 @@ export default function TaskModal({
   )
   const [showDropdown, setShowDropdown] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const addBlocker = useAddBlocker()
   const removeBlocker = useRemoveBlocker()
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      // Only an Escape meant for this form: not one pressed in something drawn
+      // above it, such as the sign-in overlay after the session ends.
+      const t = e.target
+      const here = !(t instanceof Node) || t === document.body || t === document.documentElement || !!dialogRef.current?.contains(t)
+      if (here) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -203,6 +209,10 @@ export default function TaskModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={isEdit ? `Edit ${task.id}` : 'New Task'}
         className="w-full max-w-lg rounded-xl border p-6 shadow-2xl"
         style={{ background: 'var(--ka-bg)', borderColor: '#1e293b' }}
         onClick={e => e.stopPropagation()}

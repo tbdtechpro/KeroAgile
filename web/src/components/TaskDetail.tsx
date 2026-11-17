@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { tint } from '../lib/colour'
 import { STATUS_LABEL, STATUS_ORDER } from '../lib/board'
+import { copyMessage, copyText } from '../lib/copy'
 import type { Status, Task } from '../api/types'
 import { useDeleteTask, useMoveTask, useRemoveBlocker, useSprints, useTask } from '../api/queries'
 import TicketDeps from './TicketDeps'
@@ -61,7 +62,6 @@ export default function TaskDetail({
   // The ticket the delete button is armed for: choosing another disarms it.
   const [armedFor, setArmedFor] = useState<string | null>(null)
   const armed = armedFor === task.id
-  const idRef = useRef<HTMLSpanElement>(null)
 
   const sprintName =
     task.sprint_id != null ? sprints.find(s => s.sprint.id === task.sprint_id)?.sprint.name ?? `sprint ${task.sprint_id}` : null
@@ -71,25 +71,10 @@ export default function TaskDetail({
     else onClose()
   }
 
+  // The same copy as the c key: the clipboard, or the ID selected for Ctrl+C.
   function copyId() {
     const id = task.id
-    // Without a secure context there is no clipboard API: select the ID so
-    // the user can copy it.
-    const select = () => {
-      const el = idRef.current
-      const sel = window.getSelection()
-      if (!el || !sel) return
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      sel.removeAllRanges()
-      sel.addRange(range)
-      onToast(`Selected ${id}; press Ctrl+C to copy`, 'info')
-    }
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(id).then(() => onToast(`Copied ${id}`, 'success'), select)
-    } else {
-      select()
-    }
+    void copyText(id).then(r => onToast(...copyMessage(id, r)))
   }
 
   function move(status: Status) {
@@ -107,9 +92,9 @@ export default function TaskDetail({
       return
     }
     try {
+      // The ticket leaves the board and the page selects its neighbour.
       await deleteTask.mutateAsync(id)
       onToast(`Deleted ${id}`, 'success')
-      onClose()
     } catch (e) {
       onToast(`Could not delete ${id}: ${message(e)}`, 'error')
       setArmedFor(null)
@@ -117,11 +102,11 @@ export default function TaskDetail({
   }
 
   return (
-    <div className="flex flex-col h-full w-full overflow-y-auto" style={{ background: 'var(--ka-bg)' }}>
+    <div data-scroll className="flex flex-col h-full w-full overflow-y-auto" style={{ background: 'var(--ka-bg)' }}>
       {/* Top line: what the ticket is and where it stands */}
       <div className="flex items-start gap-3 px-4 py-3 border-b shrink-0" style={border}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs flex-1 min-w-0">
-          <span ref={idRef} className="font-bold" style={{ color: 'var(--ka-text)' }}>{task.id}</span>
+          <span className="font-bold" style={{ color: 'var(--ka-text)' }}>{task.id}</span>
           <button
             type="button"
             onClick={copyId}

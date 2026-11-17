@@ -103,7 +103,15 @@ export function useDeleteTask() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => api.deleteTask(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['tasks'] }),
+    // Take the ticket off every cached list at once, so the board selects its
+    // neighbour without waiting for the refetch; the ticket itself is not
+    // asked for again (it is gone).
+    onSuccess: (_void, id) => {
+      qc.setQueriesData({ queryKey: ['tasks'] }, (old: unknown) =>
+        Array.isArray(old) ? old.filter(t => !(t && t.id === id)) : old,
+      )
+      return qc.invalidateQueries({ queryKey: ['tasks'], predicate: q => q.queryKey[1] !== id })
+    },
   })
 }
 

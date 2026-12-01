@@ -531,3 +531,57 @@ func (s *Store) PatchTask(id string, p domain.TaskPatch, now time.Time) error {
 	}
 	return fmt.Errorf("%w: %s has changed since it was read", domain.ErrConflict, id)
 }
+
+// depsChunk is how many ids go into one IN (...) list, well under SQLite's
+// limit on bound variables.
+const depsChunk = 500
+
+// GetDepsForTasks looks up the blockers and blocking of many tickets at once,
+// with the same meaning as GetTaskDeps per id: blockers leave out tickets that
+// are done, blocking is unfiltered. Tickets with no links are absent from the
+// maps; each list is sorted by id.
+func (s *Store) GetDepsForTasks(ids []string) (blockers, blocking map[string][]string, err error) {
+	blockers = map[string][]string{}
+	blocking = map[string][]string{}
+	for start := 0; start < len(ids); start += depsChunk {
+		end := min(start+depsChunk, len(ids))
+		chunk := ids[start:end]
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		if err := s.collectDeps(blockers,
+			`SELECT d.blocked_id, d.blocker_id FROM task_deps d
+			 JOIN tasks t ON t.id = d.blocker_id
+			 WHERE d.blocked_id IN (`+marks+`) AND t.status != 'done'
+			 ORDER BY d.blocked_id, d.blocker_id`, args); err != nil {
+			return nil, nil, err
+		}
+		if err := s.collectDeps(blocking,
+			`SELECT blocker_id, blocked_id FROM task_deps
+			 WHERE blocker_id IN (`+marks+`)
+			 ORDER BY blocker_id, blocked_id`, args); err != nil {
+			return nil, nil, err
+		}
+	}
+	return blockers, blocking, nil
+}
+
+// collectDeps runs a query returning (key, value) id pairs and appends each
+// value to out[key].
+func (s *Store) collectDeps(out map[string][]string, query string, args []any) error {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return err
+		}
+		out[k] = append(out[k], v)
+	}
+	return rows.Err()
+}

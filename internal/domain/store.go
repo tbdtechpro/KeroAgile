@@ -43,6 +43,10 @@ type Store interface {
 	PatchTask(id string, p TaskPatch, now time.Time) error
 	DeleteTask(id string) error
 	GetTaskDeps(taskID string) (blockers, blocking []string, err error)
+	// GetDepsForTasks is GetTaskDeps for many tickets in a fixed number of
+	// queries: blockers leave out done tickets, blocking does not. A ticket
+	// with no links is absent from the maps; lists are sorted by id.
+	GetDepsForTasks(ids []string) (blockers, blocking map[string][]string, err error)
 	AddDep(blockerID, blockedID string) error
 	RemoveDep(blockerID, blockedID string) error
 	SearchTasks(q string, limit int) ([]*TaskSummary, error)

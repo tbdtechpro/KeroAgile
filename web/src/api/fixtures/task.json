@@ -1,0 +1,70 @@
+{
+  "artifacts": [
+    {
+      "created_at": "2026-01-01T00:00:00Z",
+      "created_by": "claude",
+      "id": 1,
+      "kind": "document",
+      "media_type": "text/plain; charset=utf-8",
+      "name": "form-notes.txt",
+      "note": "How the form looks",
+      "origin": "attach",
+      "project_id": "DM",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 10,
+      "source_path": "/work/form-notes.txt",
+      "task_id": "DM-002",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "where": "here"
+    }
+  ],
+  "assignee_id": "claude",
+  "blocker_details": [
+    {
+      "id": "DM-003",
+      "project_id": "DM",
+      "status": "todo",
+      "title": "Write the user guide"
+    }
+  ],
+  "blockers": [
+    "DM-003"
+  ],
+  "blocking": null,
+  "branch": "",
+  "created_at": "2026-01-01T00:00:00Z",
+  "description": "",
+  "id": "DM-002",
+  "labels": [
+    "web"
+  ],
+  "links": [
+    {
+      "created_at": "2026-01-01T00:00:00Z",
+      "id": 1,
+      "kind": "commit",
+      "ref": "abc1234def",
+      "source": "manual",
+      "task_id": "DM-002",
+      "title": "Add the form"
+    }
+  ],
+  "notes": [
+    {
+      "author_id": "claude",
+      "body": "Started on the form.",
+      "created_at": "2026-01-01T00:00:00Z",
+      "id": 1,
+      "task_id": "DM-002"
+    }
+  ],
+  "points": null,
+  "pr_merged": false,
+  "pr_number": null,
+  "priority": "medium",
+  "project_id": "DM",
+  "sprint_id": 1,
+  "status": "in_progress",
+  "title": "Build the login form",
+  "updated_at": "2026-01-01T00:00:00Z"
+}

@@ -99,10 +99,11 @@ func recordToolList() []toolDef {
 		},
 		{
 			Name:        "discard_artifact",
-			Description: "Discard kept files that are not worth keeping: one (artifact_id) or many (artifact_ids). The sweep will not keep the same files again.",
+			Description: "Discard kept files that are plainly not worth keeping: one (artifact_id) or many (artifact_ids). The sweep will not keep the same files again. Image, audio and video files are refused unless the user asked for them to go (user_confirmed).",
 			InputSchema: objSchema(map[string]any{
-				"artifact_id":  map[string]any{"type": "integer", "description": "File ID"},
-				"artifact_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Several file IDs"},
+				"artifact_id":    map[string]any{"type": "integer", "description": "File ID"},
+				"artifact_ids":   map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Several file IDs"},
+				"user_confirmed": map[string]any{"type": "boolean", "description": "true only when the user asked for these image, audio or video files to be discarded"},
 			}),
 		},
 	}
@@ -241,6 +242,25 @@ func callRecordTool(env Env, name string, args map[string]any) (out string, ok b
 		}
 		if len(ids) == 0 {
 			return "", true, errors.New("give artifact_id or artifact_ids")
+		}
+		// Screenshots, recordings and audio are evidence the owner wants
+		// kept: an agent may discard them only when the user asked.
+		if confirmed, _ := args["user_confirmed"].(bool); !confirmed {
+			var media []string
+			for _, id := range ids {
+				a, err := svc.GetArtifact(id)
+				if err != nil {
+					return "", true, err
+				}
+				if a.Kind == domain.KindImage || a.Kind == domain.KindAudio || a.Kind == domain.KindVideo {
+					media = append(media, fmt.Sprintf("%d %s", a.ID, a.Name))
+				}
+			}
+			if len(media) > 0 {
+				return "", true, fmt.Errorf("nothing discarded: %s %s an image, audio or video file, which the owner usually wants kept. "+
+					"File it on its ticket instead; discard it only if the user asked, passing user_confirmed=true",
+					strings.Join(media, ", "), map[bool]string{true: "is", false: "are each"}[len(media) == 1])
+			}
 		}
 		for _, id := range ids {
 			if err := svc.DiscardArtifact(id); err != nil {

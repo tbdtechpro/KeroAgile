@@ -95,7 +95,10 @@ func Run(ctx context.Context, svc *domain.Service, st Store, repo git.Repo, p *d
 			res.Warnings = append(res.Warnings, "superseded check: "+domain.OneLine(serr.Error()))
 		}
 	}
-	if due(st, "prscan:"+repoName+":"+repo.Dir, prEvery, now) {
+	// A checkout with no remote, for a project naming none, has no pull
+	// requests: asking gh would only fail with "no git remotes found".
+	hasPRs := repo.Remote != "" || repoName != "" || git.HasRemote(repo.Dir)
+	if hasPRs && due(st, "prscan:"+repoName+":"+repo.Dir, prEvery, now) {
 		n, perr := scanPRs(ctx, svc, repo, repoName, ticket)
 		res.PRs = n
 		if perr != nil {

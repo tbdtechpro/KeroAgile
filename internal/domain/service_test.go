@@ -31,6 +31,9 @@ type mockStore struct {
 
 	lastQuery domain.TaskQuery   // the query FindTasks was last called with
 	patches   []domain.TaskPatch // every patch PatchTask was called with
+
+	depCalls   int // GetTaskDeps calls
+	batchCalls int // GetDepsForTasks calls
 }
 
 func newMock() *mockStore {
@@ -174,7 +177,22 @@ func (m *mockStore) DeleteTask(id string) error {
 	return nil
 }
 func (m *mockStore) GetTaskDeps(taskID string) (blockers, blocking []string, err error) {
+	m.depCalls++
 	return m.deps[taskID], m.blocking[taskID], nil
+}
+func (m *mockStore) GetDepsForTasks(ids []string) (blockers, blocking map[string][]string, err error) {
+	m.batchCalls++
+	blockers = map[string][]string{}
+	blocking = map[string][]string{}
+	for _, id := range ids {
+		if b := m.deps[id]; len(b) > 0 {
+			blockers[id] = b
+		}
+		if b := m.blocking[id]; len(b) > 0 {
+			blocking[id] = b
+		}
+	}
+	return blockers, blocking, nil
 }
 func (m *mockStore) AddDep(blockerID, blockedID string) error {
 	m.deps[blockedID] = append(m.deps[blockedID], blockerID)
@@ -399,7 +417,9 @@ func (m *mockStore) ListNotes(taskID string) ([]*domain.Note, error) {
 	return out, nil
 }
 
-func (m *mockStore) ListArtifacts(q domain.ArtifactQuery) ([]*domain.Artifact, error) { return nil, nil }
+func (m *mockStore) ListArtifacts(q domain.ArtifactQuery) ([]*domain.Artifact, error) {
+	return nil, nil
+}
 
 func (m *mockStore) UpsertLink(l *domain.Link) (bool, error) {
 	for _, have := range m.links {

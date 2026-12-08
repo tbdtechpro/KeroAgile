@@ -63,7 +63,7 @@ export default function SyncSettingsPage() {
         <div className="flex gap-2">
           <input
             className="border rounded px-2 py-1 text-sm flex-1"
-            placeholder="ID (e.g. matt-laptop)"
+            placeholder="ID (e.g. laptop)"
             value={newId}
             onChange={e => setNewId(e.target.value)}
           />

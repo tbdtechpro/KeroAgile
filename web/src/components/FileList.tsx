@@ -48,7 +48,7 @@ export default function FileList({
             <span className="text-xs shrink-0" style={{ color: 'var(--ka-muted)' }}>{a.kind} · {humanSize(a.size)}</span>
             {a.where === 'unavailable' ? (
               <span className="text-xs shrink-0" style={{ color: 'var(--ka-red)' }} title={a.sha256}>
-                unavailable {a.sha256.slice(0, 12)}
+                not available
               </span>
             ) : (
               <button

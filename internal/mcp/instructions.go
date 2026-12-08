@@ -9,6 +9,9 @@ package mcp
 // its work produces with the ticket.
 const serverInstructions = conceptsInstructions + "\n\n" + recordsInstructions
 
+// ServerInstructions returns the guidance sent at handshake.
+func ServerInstructions() string { return serverInstructions }
+
 const conceptsInstructions = `KeroAgile data model — important constraints:
 
 Tasks are FLAT within a project. There is NO concept of:
@@ -34,17 +37,18 @@ Never invent a parent task or umbrella task to "contain" related work.`
 
 const recordsInstructions = `Keeping work products with the ticket:
 
-When work on a ticket produces files outside the repository — test scripts,
-logs, screenshots, audio, video, rendered output, reference material — attach
-each one worth keeping with attach_file before finishing the ticket, with a
-short note saying what it is. Session scratch folders are wiped, and a file
-not attached has to be recreated later. A file that belongs in the repository
-is committed instead, and the commit mentions the ticket ID.
+Attach with attach_file, before finishing a ticket and with a short note,
+what the work produced outside the repository: test scripts, logs, rendered
+output, and above all screenshots, audio and video captured while testing. Those are
+evidence the owner wants kept, not scratch. Session scratch folders are
+wiped. A file that belongs in the repository is committed instead, with the
+ticket ID in the commit message.
 
 Record what you found, decided or tried with add_note rather than rewriting
 the description. Notes are dated, signed and never overwritten.
 
-Files you do not attach may be kept by a sweep as unfiled files of the
-project. list_artifacts with project_id and unfiled=true shows them; file
-each on its ticket with file_artifact, or discard_artifact what is not worth
-keeping. Never guess a ticket for a file.`
+A sweep keeps files you do not attach as unfiled files of the project
+(list_artifacts with project_id and unfiled=true). File each on its ticket
+with file_artifact; never guess a ticket. Discard only what is plainly
+worthless, such as build output. Never discard screenshots, audio or video
+on your own judgement: only when the user asks, passing user_confirmed=true.`

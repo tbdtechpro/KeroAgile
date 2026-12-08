@@ -33,8 +33,8 @@ The MCP integration is the part that makes it genuinely different. When you add 
 
 ## Features
 
-- **Terminal TUI** — three-panel layout (sidebar, kanban board, task detail); keyboard + mouse; drag-and-drop between columns
-- **React web UI** — the same board in any browser; drag-and-drop, task modal, detail drawer, sprint sidebar, mobile-responsive
+- **Terminal TUI** — three-panel layout (sidebar, board grouped by status, task detail); keyboard + mouse; drag-and-drop between statuses
+- **React web UI** — the same three panels and keys as the TUI in any browser: projects and sprints on the left, the board as one list grouped by status, the ticket (description, notes, links, files) on the right
 - **Sprints** — create sprint phases, filter the board to a sprint, assign tasks, track per-sprint progress
 - **Blockers** — mark tasks as blocking/blocked-by across projects; blocked tasks shown with ⚠; cross-project blockers display with project prefix and ↗ indicator in both TUI and web UI
 - **PR auto-close** — link a PR number to a task; when it merges, the task moves to `done` automatically
@@ -155,7 +155,7 @@ When editing a task (`e`), tab to the **Blocks** or **Blocked by** field and pre
 
 ## Web UI
 
-`KeroAgile serve` embeds a full React kanban board at `http://localhost:7432`. Open it in any browser on your network — phones, tablets, and desktops all work.
+`KeroAgile serve` embeds a React board that mirrors the terminal UI, at `http://localhost:7432`. Open it in any browser on your network — phones, tablets, and desktops all work.
 
 ### Starting
 
@@ -173,14 +173,30 @@ KeroAgile serve --addr 0.0.0.0:7432     # bind all interfaces for LAN access
 
 Then open `http://localhost:7432` in any browser and log in with your user ID and password.
 
-### Features
+### Layout
 
-- **Kanban board** — same five columns as the TUI; drag tasks between columns (8px drag threshold prevents accidental moves)
-- **Task modal** — create and edit tasks from the board; title, description, priority, status, assignee, story points, labels, sprint; live blocker autocomplete searches across all projects with cross-project chips (blue ↗ for other projects)
-- **Task detail drawer** — click any task card to open its full details on the right; blocked tasks shown with ⚠; two-click delete to prevent accidents
-- **Sprint sidebar** — filter by sprint, "no sprint", or all tasks; "My tasks" toggle filters to the logged-in user
-- **Toast notifications** — success/error feedback on all mutations (4-second auto-dismiss, click to dismiss early)
-- **Mobile-responsive** — sidebar collapses to a hamburger drawer on narrow screens; task detail becomes a full-screen overlay; works on any device accessing the board over your home network
+Three panels, as in the TUI. The sidebar lists projects (filter with the box at the top) and, in sprint mode, sprints. The board is one list grouped by status: Backlog, Todo, In Progress, Review, Done. Done folds away when it holds more than three tickets. The detail panel shows the selected ticket in full: rendered description, blockers (click one to jump to it), dated notes with a box to add another, links, and kept files, with image thumbnails, audio and video players and the first lines of logs inline. The selected ticket is in the address (`/p/<project>/<ticket>`), so a link or a reload lands on it.
+
+### Keys
+
+| Key | Does |
+|-----|------|
+| `j` / `k`, arrows | next / previous ticket |
+| `Tab` / `Shift+Tab` | next / previous panel (from a panel itself; elsewhere Tab moves between controls as usual) |
+| `Enter` / `Esc` | into the focused panel's controls (on the board the first is the filter box) / back out to the panel |
+| `n` / `e` / `a` | new ticket / edit / add a note |
+| `m` / `M` | move to the next / previous status |
+| `d` | delete (asks first) |
+| `s` / `S` | put in / take out of a sprint |
+| `c` | copy the ticket ID (where the browser has no clipboard, the ID is selected for Ctrl+C) |
+| `/` | filter (`Enter` keeps the filter and returns to the board) |
+| `z` | fold or show Done |
+| `r` | refresh |
+| `?` | the key list |
+
+Keys do nothing while you type in a box. A ticket you are writing a note on stays on show if it moves or is deleted elsewhere meanwhile. If the board itself moves the selection (the ticket changed elsewhere), the status bar says so and ticket keys wait until you move with `j`/`k` or click a row. Clicking works for everything; there is no drag and drop.
+
+Also: edits send only the fields you changed, so a ticket someone else changed meanwhile is not overwritten; toast-style messages appear in the status bar at the bottom; a window narrower than 1024 px stacks the panels.
 
 ---
 
